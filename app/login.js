@@ -188,7 +188,7 @@ export default function LoginScreen() {
               {
                 text: "Continue",
                 onPress: () => {
-                  router.replace("/societyscreen");
+                  router.replace("/(tabs)/societyscreen");
                 },
               },
             ]
@@ -202,7 +202,7 @@ export default function LoginScreen() {
               {
                 text: "Continue",
                 onPress: () => {
-                  router.replace("/candidatedashboard");
+                  router.replace("/(tabs)/candidatedashboard");
                 },
               },
             ]

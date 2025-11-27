@@ -42,7 +42,6 @@ const StyledButton = ({ title, onPress, color = COLORS.teal, iconName, disabled 
     <Text style={style.styledButtonText}>{title}</Text>
   </TouchableOpacity>
 );
-
 // Helper Component: StatCard
 const StatCard = ({ icon, number, label, detail }) => (
   <LinearGradient colors={['#1c2e4f', COLORS.darkBlue]} style={style.card}>
@@ -697,6 +696,7 @@ export default function AdminDashboard() {
             {/* General Action Buttons for Forms */}
             {submitAction && (modalType !== "viewApplication") && <StyledButton title={submitButtonTitle} onPress={submitAction} iconName="send" />}
             <StyledButton title="Close" onPress={closeModal} color={COLORS.redStart} iconName="close" />
+           
           </View>
         </LinearGradient>
       </Modal>
@@ -714,6 +714,7 @@ export default function AdminDashboard() {
       </View>
 
       <View>
+        
         <FlatList
           horizontal
           showsHorizontalScrollIndicator={false}

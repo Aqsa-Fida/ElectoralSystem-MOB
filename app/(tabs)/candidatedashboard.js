@@ -20,7 +20,7 @@ import {
     TouchableOpacity,
     View
 } from "react-native";
-import { auth, db } from "../firebase/config"; // Ensure this path is correct
+import { auth, db } from "../../firebase/config"; // Ensure this path is correct
 
 const { width } = Dimensions.get("window");
 

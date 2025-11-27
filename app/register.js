@@ -298,7 +298,7 @@ export default function RegisterScreen() {
           text: "OK",
           onPress: () => {
             // Navigate to the main voter dashboard (make sure '/voterDashboard' is a valid route)
-            router.replace("/societyscreen"); // This is where successful navigation happens
+            router.replace("/(tabs)/societyscreen"); // This is where successful navigation happens
           },
         },
       ]
@@ -356,7 +356,7 @@ export default function RegisterScreen() {
               } catch (error) {
                 console.error("Navigation error:", error);
                 // Fallback navigation
-                router.replace("/societyscreen"); // Or to your main entry point
+                router.replace("/(tabs)/societyscreen"); // Or to your main entry point
               }
             },
           },
@@ -367,7 +367,7 @@ export default function RegisterScreen() {
         router.back();
       } catch (error) {
         console.error("Navigation error:", error);
-        router.replace("/societyscreen"); // Or to your main entry point
+        router.replace("/(tabs)/societyscreen"); // Or to your main entry point
       }
     }
   };

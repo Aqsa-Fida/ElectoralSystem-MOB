@@ -21,7 +21,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { auth, db } from '../firebase/config';
+import { auth, db } from '../../firebase/config';
+
 
 const COLORS = {
   darkBlue: '#0A1833',
