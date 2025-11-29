@@ -253,31 +253,40 @@ export default function AdminDashboard() {
   };
 
   // --- 3. CANDIDATE MANAGEMENT (Crucial Logic) ---
-  const approveApplication = async (app) => {
-    try {
-      // 1. Promote User Role (Use 'uid' from application doc to find user doc ID)
-      await updateDoc(doc(db, "users", app.uid), { role: "candidate" });
-      
-      // 2. Create Candidate Document (Use app data fields)
-      await addDoc(collection(db, "candidates"), {
-        userId: app.uid,
-        position: app.position, 
-        description: app.manifesto, // Using 'manifesto' field from screenshot
-        image: app.photoUri || null, // Using 'photoUri' field from screenshot
-        approvedAt: Timestamp.now(),
-      });
-      
-      // 3. Delete Application
-      await deleteDoc(doc(db, "candidateApplications", app.id));
+ const approveApplication = async (app) => {
+  try {
+    // 1. Promote user role in 'users' collection
+    await updateDoc(doc(db, "users", app.uid), { 
+      role: "candidate" 
+    });
 
-      Alert.alert("Approved", `User ${findUserById(app.uid).username || 'N/A'} promoted to candidate!`);
-      closeModal();
-      loadData(); 
-    } catch (err) {
-      Alert.alert("Error", "Approval failed: " + err.message);
-    }
-  };
+    // 2. CREATE CANDIDATE PROFILE USING UID AS DOCUMENT ID (CRITICAL!)
+    const candidateRef = doc(db, "candidates", app.uid);  // ← THIS FIXES EVERYTHING
 
+    await setDoc(candidateRef, {
+      position: app.position,
+      description: app.manifesto,
+      image: app.photoUri || "",
+      brochures: [],
+      videos: [],
+      presentations: [],
+      approvedAt: Timestamp.now(),  // use serverTimestamp() not Timestamp.now()
+      // Optional: save extra info
+      fullName: app.fullName,
+      regNo: app.regNo,
+    });
+
+    // 3. Delete the application
+    await deleteDoc(doc(db, "candidateApplications", app.id));
+
+    Alert.alert("Success", "Candidate approved and profile created!");
+    closeModal();
+    loadData();
+  } catch (err) {
+    console.error("Approval error:", err);
+    Alert.alert("Error", "Failed to approve: " + err.message);
+  }
+};
   const rejectApplication = async (appId) => {
     Alert.alert("Confirm", "Reject application?", [
       { text: "Cancel" },

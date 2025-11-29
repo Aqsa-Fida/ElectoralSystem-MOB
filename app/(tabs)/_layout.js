@@ -48,6 +48,7 @@ export default function TabsLayout() {
             paddingVertical: 4,
           },
         }}
+        
       >
         {/* Home – Always Visible */}
         <Tabs.Screen

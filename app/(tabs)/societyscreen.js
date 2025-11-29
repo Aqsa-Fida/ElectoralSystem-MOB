@@ -317,6 +317,7 @@ export default function SocietyScreen() {
               </TouchableOpacity>
             </ScrollView>
           </Animated.View>
+          
         </Animated.View>
       </Modal>
     </SafeAreaView>
