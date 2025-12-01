@@ -1,6 +1,6 @@
 // app/(tabs)/_layout.js  (or wherever your TabsLayout is)
 
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -80,7 +80,14 @@ export default function TabsLayout() {
             headerTitle: "Cast Your Vote",
           }}
         />
-
+         <Tabs.Screen
+          name="castVote"
+          options={{
+            title: "CAST VOTE",
+            tabBarIcon: ({ color }) => <MaterialIcons name="how-to-vote" size={26} color={color} />,
+            headerTitle: "Cast Your Vote",
+          }}
+        />
         {/* Optional: Public Candidates List (uncomment if needed) */}
         {/*
         <Tabs.Screen

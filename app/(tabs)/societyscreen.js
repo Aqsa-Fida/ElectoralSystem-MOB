@@ -232,7 +232,7 @@ export default function SocietyScreen() {
             <View style={{ gap: 12 }}>
               {/* Cast Your Vote - Now White Background */}
               <TouchableOpacity
-                onPress={() => router.push('/vote')}
+              onPress={() => router.push('/castVote')} 
                 style={{ flex: 1, backgroundColor: COLORS.white, paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, elevation: 6 }}
               >
                 <Ionicons name="checkmark-done-circle" size={24} color={COLORS.teal} />
