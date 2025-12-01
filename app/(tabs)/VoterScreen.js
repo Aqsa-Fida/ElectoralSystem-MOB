@@ -41,7 +41,6 @@ const { width } = Dimensions.get('window');
 const POSITION_UI_MAP = {
     'President': { icon: 'ribbon', gradient: ['#0A1833', '#005A8F'], route: 'PresidentScreen' },
     'Vice president': { icon: 'people', gradient: ['#0A1833', '#005A8F'], route: 'VicePresident' },
-    'Vice president president': { icon: 'people', gradient: ['#0A1833', '#005A8F'], route: 'VicePresident' },
     'Secretary': { icon: 'document-text', gradient: ['#0A1833', '#005A8F'], route: 'Secretary' },
     'General Secretary': { icon: 'briefcase', gradient: ['#0A1833', '#005A8F'], route: 'GeneralSecretary' },
     'Treasurer': { icon: 'wallet', gradient: ['#0A1833', '#005A8F'], route: 'Treasurer' },
@@ -101,7 +100,6 @@ export default function VoterScreen() {
     const slideAnim = useRef(new Animated.Value(50)).current;
 
     // --- DATA FETCHING LOGIC (DYNAMIC QUERY) ---
-    // ... (fetchData remains the same)
     const fetchData = useCallback(async () => {
         try {
             // 1. DYNAMICALLY Find the Active Election
@@ -151,7 +149,15 @@ export default function VoterScreen() {
             const totalCandidates = candidatesSnapshot.size;
             const candidatesData = candidatesSnapshot.docs.map(doc => doc.data());
 
-            // 4. Calculate Position Counts
+            // 4. Fetch Votes (FIX: Added Votes Query and Count)
+            const votesQuery = electionId
+                ? query(collection(db, 'votes'), where('electionId', '==', electionId))
+                : collection(db, 'votes'); 
+            
+            const votesSnapshot = await getDocs(votesQuery);
+            const votedMembers = votesSnapshot.size; // Get the count of vote documents
+            
+            // 5. Calculate Position Counts
             const electionPositions = election?.positions ? election.positions : []; 
             
             const fetchedPositions = electionPositions.map(positionTitle => {
@@ -164,14 +170,14 @@ export default function VoterScreen() {
                 return { title: positionTitle, count: positionCount, ...uiProps };
             });
             
-            // 5. Update State
+            // 6. Update State
             setElectionData({
                 election: election,
                 announcements: fetchedAnnouncements,
                 totalMembers: totalMembers,
                 totalCandidates: totalCandidates,
                 positions: fetchedPositions,
-                votedMembers: 0, // Placeholder
+                votedMembers: votedMembers, // Correctly set the counted votes
             });
 
         } catch (error) {
@@ -187,7 +193,6 @@ export default function VoterScreen() {
     }, []); 
 
     // --- EFFECTS ---
-    // ... (All useEffect hooks remain the same)
     useEffect(() => {
         fetchData();
     }, [fetchData]);

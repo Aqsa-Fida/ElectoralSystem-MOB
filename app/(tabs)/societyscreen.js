@@ -1,4 +1,3 @@
-// app/society.js
 import { Ionicons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -20,7 +19,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SOCIETY_POSITIONS } from '../../constants/positions';
 import { auth, db } from '../../firebase/config';
 
 
@@ -40,7 +39,7 @@ const COLORS = {
   overlayEnd: 'rgba(0,123,167,0.88)',
 };
 
-const POSITIONS = ['President', 'Vice President', 'General Secretary', 'Secretary', 'Treasurer'];
+// Removed ELECTION_END_DATE constant and calculateTotalHoursRemaining function
 
 export default function SocietyScreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -49,7 +48,7 @@ export default function SocietyScreen() {
   const formSlideAnim = useRef(new Animated.Value(400)).current;
 
   const [memberCount, setMemberCount] = useState('...');
-  const [hoursLeft, setHoursLeft] = useState('...');
+  const [hoursLeft, setHoursLeft] = useState('...'); // Now holds status text
   const [votesCast, setVotesCast] = useState('...');
   const [candidatesCount, setCandidatesCount] = useState('...');
   const [showCandidateForm, setShowCandidateForm] = useState(false);
@@ -64,22 +63,25 @@ export default function SocietyScreen() {
       try {
         const [usersSnap, candidatesSnap, votesSnap] = await Promise.all([
           getDocs(query(collection(db, 'users'), where('society', '==', 'stem'))),
-          getDocs(query(collection(db, 'candidateApplications'), where('status', '==', 'approved'))),
+          getDocs(query(collection(db, 'candidates'), where('approvedAt', '!=', null))),
           getDocs(collection(db, 'votes')),
         ]);
 
-        const endDate = new Date('2025-11-23T00:00:00');
-        const hours = Math.max(0, Math.round((endDate - new Date()) / 3600000));
+        // --- REPLACED HOURS CALCULATION WITH A STATIC STATUS STRING ---
+        const electionStatus = 'LIVE'; // Status to display in place of hours
+        // -------------------------------------------------------------
 
         setMemberCount(usersSnap.size || 0);
         setCandidatesCount(candidatesSnap.size || 0);
         setVotesCast(votesSnap.size || 0);
-        setHoursLeft(hours);
+        setHoursLeft(electionStatus);
       } catch (err) {
+        // Fallback values in case of API/network error
+        console.error("Failed to fetch society stats:", err);
         setMemberCount(284);
         setCandidatesCount(12);
         setVotesCast(428);
-        setHoursLeft(24);
+        setHoursLeft('N/A');
       }
     };
 
@@ -133,6 +135,9 @@ export default function SocietyScreen() {
     }
     setUploading(true);
     try {
+      // NOTE: This application does not handle photo storage in Firebase Storage.
+      // In a real app, you would upload form.photoUri to Firebase Storage here 
+      // and save the resulting public URL to Firestore instead of the local URI.
       await addDoc(collection(db, "candidateApplications"), {
         uid: auth.currentUser.uid,
         email: auth.currentUser.email,
@@ -140,20 +145,22 @@ export default function SocietyScreen() {
         regNo: form.regNo.trim().toUpperCase(),
         position: form.position,
         manifesto: form.manifesto,
-        photoUri: form.photoUri,
+        photoUri: form.photoUri, // Storing local URI temporarily for demo
         status: "pending",
         appliedAt: serverTimestamp(),
       });
       Alert.alert("Success!", "Application submitted for review.", [{ text: "OK", onPress: closeForm }]);
     } catch (error) {
-      Alert.alert("Error", "Failed to submit.");
+      console.error("Submission error:", error);
+      Alert.alert("Error", "Failed to submit application. Check console for details.");
     } finally {
       setUploading(false);
     }
   };
 
+  // Replaced SafeAreaView with standard View
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.gray }}>
+    <View style={{ flex: 1, backgroundColor: COLORS.gray }}>
       <StatusBar backgroundColor={COLORS.darkBlue} barStyle="light-content" />
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
 
@@ -225,14 +232,15 @@ export default function SocietyScreen() {
             </Text>
 
             <View style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 24, paddingVertical: 16, alignItems: 'center', marginBottom: 20 }}>
-              <Text style={{ fontSize: 40, fontWeight: 'bold', color: COLORS.white }}>{hoursLeft}</Text>
-              <Text style={{ fontSize: 14, color: COLORS.lightBlue, fontWeight: '600' }}>Hours Left to Vote</Text>
+              {/* Displaying static status/text instead of countdown hours */}
+              <Text style={{ fontSize: 25, fontWeight: 'bold', color: COLORS.white }}>{hoursLeft}</Text>
+              <Text style={{ fontSize: 14, color: COLORS.lightBlue, fontWeight: '600' }}>Election Status</Text>
             </View>
 
             <View style={{ gap: 12 }}>
               {/* Cast Your Vote - Now White Background */}
               <TouchableOpacity
-              onPress={() => router.push('/castVote')} 
+                onPress={() => router.push('/castVote')}
                 style={{ flex: 1, backgroundColor: COLORS.white, paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, elevation: 6 }}
               >
                 <Ionicons name="checkmark-done-circle" size={24} color={COLORS.teal} />
@@ -294,7 +302,7 @@ export default function SocietyScreen() {
               <View style={{ backgroundColor: COLORS.softGray, borderRadius: 20, marginBottom: 16, borderWidth: 1, borderColor: COLORS.borderGray, overflow: 'hidden' }}>
                 <Picker selectedValue={form.position} onValueChange={(v) => setForm({ ...form, position: v })}>
                   <Picker.Item label="Select Position" value="" />
-                  {POSITIONS.map((p) => <Picker.Item key={p} label={p} value={p} />)}
+                  {SOCIETY_POSITIONS.map((p) => <Picker.Item key={p} label={p} value={p} />)}
                 </Picker>
               </View>
 
@@ -317,9 +325,9 @@ export default function SocietyScreen() {
               </TouchableOpacity>
             </ScrollView>
           </Animated.View>
-          
+            
         </Animated.View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
