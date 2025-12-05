@@ -209,7 +209,7 @@ export default function VoterScreen() {
                 }, 1000);
             }
         } else if (!loading) {
-            setTimeRemaining("N/A");
+            setTimeRemaining("Election Ended");
         }
 
         return () => {
@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
     headerTitle: { fontSize: 24, fontWeight: 'bold', color: '#FFFFFF', textAlign: 'center', marginBottom: 4 },
     headerSubtitle: { fontSize: 14, color: '#C6E5FF', textAlign: 'center', marginBottom: 10, fontWeight: '500' },
     electionTimer: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 },
-    timerText: { color: '#00D4FF', fontSize: 12, fontWeight: '600', marginLeft: 4 },
+    timerText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600', marginLeft: 4 },
 
     // STATS STYLES
     statsContainer: { 
