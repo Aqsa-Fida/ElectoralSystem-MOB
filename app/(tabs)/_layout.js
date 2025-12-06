@@ -88,17 +88,7 @@ export default function TabsLayout() {
             headerTitle: "Cast Your Vote",
           }}
         />
-        {/* Optional: Public Candidates List (uncomment if needed) */}
-        {/*
-        <Tabs.Screen
-          name="candidates"
-          options={{
-            title: "Candidates",
-            tabBarIcon: ({ color }) => <Ionicons name="people" size={24} color={color} />,
-            headerTitle: "All Candidates",
-          }}
-        />
-        */}
+       
       </Tabs>
     </SafeAreaView>
   );

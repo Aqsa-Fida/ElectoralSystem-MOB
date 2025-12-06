@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-// ❌ Replaced: import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -17,33 +17,23 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-// ✅ Added: useRouter from expo-router
-import { useRouter } from 'expo-router';
 
 // --- FIREBASE JS SDK IMPORTS ---
 import {
     collection,
-    getDocs,
-    limit,
-    orderBy,
-    query,
-    where
+    getDocs
 } from 'firebase/firestore';
-import { db } from '../../firebase/config'; // Ensure this path is correct
+import { db } from '../../firebase/config';
 
 const { width } = Dimensions.get('window');
 
 // --- UTILITY FUNCTIONS & CONSTANTS ---
-
-// IMPORTANT: For Expo Router, the 'route' value should be the path of the screen file, 
-// e.g., 'PresidentScreen' should map to a file named 'presidentScreen.js' or 'presidentScreen/index.js'
-// in your app directory, but for simplicity, we'll keep the names as provided in the original code.
 const POSITION_UI_MAP = {
-    'President': { icon: 'ribbon', gradient: ['#0A1833', '#005A8F'], route: 'PresidentScreen' },
-    'Vice president': { icon: 'people', gradient: ['#0A1833', '#005A8F'], route: 'VicePresident' },
-    'Secretary': { icon: 'document-text', gradient: ['#0A1833', '#005A8F'], route: 'Secretary' },
-    'General Secretary': { icon: 'briefcase', gradient: ['#0A1833', '#005A8F'], route: 'GeneralSecretary' },
-    'Treasurer': { icon: 'wallet', gradient: ['#0A1833', '#005A8F'], route: 'Treasurer' },
+    'President': { icon: 'ribbon', gradient: ['#0A1833', '#005A8F'] },
+    'Vice president': { icon: 'people', gradient: ['#0A1833', '#005A8F'] },
+    'Secretary': { icon: 'document-text', gradient: ['#0A1833', '#005A8F'] },
+    'General Secretary': { icon: 'briefcase', gradient: ['#0A1833', '#005A8F'] },
+    'Treasurer': { icon: 'wallet', gradient: ['#0A1833', '#005A8F'] },
 };
 
 const calculateTimeRemaining = (endDate, status) => {
@@ -79,9 +69,7 @@ const calculateTimeRemaining = (endDate, status) => {
     }
 };
 
-
 export default function VoterScreen() {
-    // ✅ Replaced: const navigation = useNavigation();
     const router = useRouter();
 
     // --- STATE MANAGEMENT ---
@@ -99,98 +87,131 @@ export default function VoterScreen() {
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(50)).current;
 
-    // --- DATA FETCHING LOGIC (DYNAMIC QUERY) ---
+    // --- DATA FETCHING LOGIC (SIMPLE QUERIES - NO INDEX NEEDED) ---
     const fetchData = useCallback(async () => {
         try {
-            // 1. DYNAMICALLY Find the Active Election
-            const activeElectionQuery = query(
-                collection(db, 'elections'),
-                where('status', '==', 'active'),
-                limit(1)
-            );
-            const electionSnapshot = await getDocs(activeElectionQuery);
+            console.log('Fetching election data...');
+
+            // 1. SIMPLE QUERY - Get all elections and find active one in JavaScript
+            const electionsSnapshot = await getDocs(collection(db, 'elections'));
             
-            const usersSnapshot = await getDocs(collection(db, 'users'));
-            const totalMembers = usersSnapshot.size;
-            
+            // Find active election
             let election = null;
             let electionId = null;
             let electionName = "No Active Election";
-            let status = "inactive";
-
-            if (!electionSnapshot.empty) {
-                const activeElectionDoc = electionSnapshot.docs[0];
-                election = { id: activeElectionDoc.id, ...activeElectionDoc.data() };
-                electionId = election.id;
-                electionName = election.name;
-                status = election.status;
-            }
             
-            // 2. Fetch Announcements
-            const announcementsQuery = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'));
-            const announcementsSnapshot = await getDocs(announcementsQuery);
+            electionsSnapshot.forEach(doc => {
+                const electionData = doc.data();
+                if (electionData.status === 'active') {
+                    election = { id: doc.id, ...electionData };
+                    electionId = doc.id;
+                    electionName = electionData.name;
+                }
+            });
+            
+            // 2. Fetch total users (members)
+            const usersSnapshot = await getDocs(collection(db, 'users'));
+            const totalMembers = usersSnapshot.size;
+            
+            // 3. Fetch Announcements - SIMPLE QUERY
+            const announcementsSnapshot = await getDocs(collection(db, 'announcements'));
 
             const fetchedAnnouncements = announcementsSnapshot.docs.map((doc) => {
                 const data = doc.data();
-                let timeString = data.createdAt && typeof data.createdAt.toDate === 'function' ? new Date(data.createdAt.toDate()).toLocaleDateString() : 'N/A';
+                let timeString = data.createdAt && typeof data.createdAt.toDate === 'function' 
+                    ? new Date(data.createdAt.toDate()).toLocaleDateString() 
+                    : 'N/A';
                 
-                // FIX: Replace Election ID with Election Name in announcement messages
                 let displayMessage = data.message || data.description || "";
                 if (electionId && displayMessage.includes(electionId)) {
                     displayMessage = displayMessage.replace(electionId, electionName);
                 }
 
-                return { id: doc.id, time: timeString, type: data.title?.includes('Result') ? 'important' : 'info', image: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?ixlib=rb-4.0.3&w=400&q=80', message: displayMessage, ...data };
+                return { 
+                    id: doc.id, 
+                    time: timeString, 
+                    type: data.title?.includes('Result') ? 'important' : 'info', 
+                    image: data.image || 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?ixlib=rb-4.0.3&w=400&q=80', 
+                    message: displayMessage, 
+                    ...data 
+                };
+            }).sort((a, b) => {
+                // Sort by date in JavaScript
+                const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(0);
+                const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(0);
+                return dateB.getTime() - dateA.getTime();
             });
             
-            // 3. Get All Approved Candidates
-            const approvedCandidatesQuery = query(collection(db, 'candidates'), where('approvedAt', '!=', null));
-            const candidatesSnapshot = await getDocs(approvedCandidatesQuery);
-            const totalCandidates = candidatesSnapshot.size;
-            const candidatesData = candidatesSnapshot.docs.map(doc => doc.data());
+            // 4. Get All Candidates - SIMPLE QUERY (filter approved in JavaScript)
+            const candidatesSnapshot = await getDocs(collection(db, 'candidates'));
+            const allCandidates = candidatesSnapshot.docs.map(doc => doc.data());
+            
+            // Filter approved candidates in JavaScript (no index needed)
+            const approvedCandidates = allCandidates.filter(candidate => candidate.approvedAt !== null);
+            const totalCandidates = approvedCandidates.length;
 
-            // 4. Fetch Votes (FIX: Added Votes Query and Count)
-            const votesQuery = electionId
-                ? query(collection(db, 'votes'), where('electionId', '==', electionId))
-                : collection(db, 'votes'); 
+            // 5. Fetch Votes for this election
+            let votedMembers = 0;
+            if (electionId) {
+                const votesSnapshot = await getDocs(collection(db, 'votes'));
+                // Filter votes by electionId in JavaScript
+                votesSnapshot.forEach(doc => {
+                    const voteData = doc.data();
+                    if (voteData.electionId === electionId) {
+                        votedMembers++;
+                    }
+                });
+            }
             
-            const votesSnapshot = await getDocs(votesQuery);
-            const votedMembers = votesSnapshot.size; // Get the count of vote documents
-            
-            // 5. Calculate Position Counts
-            const electionPositions = election?.positions ? election.positions : []; 
+            // 6. Calculate Position Counts
+            const electionPositions = election?.positions || []; 
             
             const fetchedPositions = electionPositions.map(positionTitle => {
-                const uiProps = POSITION_UI_MAP[positionTitle] || { icon: 'help-circle', gradient: ['#666', '#999'], route: 'GenericPositionScreen' };
+                const uiProps = POSITION_UI_MAP[positionTitle] || { 
+                    icon: 'help-circle', 
+                    gradient: ['#666', '#999'] 
+                };
                 
-                const positionCount = candidatesData.filter(
+                const positionCount = approvedCandidates.filter(
                     candidate => candidate.position === positionTitle
                 ).length; 
 
-                return { title: positionTitle, count: positionCount, ...uiProps };
+                return { 
+                    title: positionTitle, 
+                    count: positionCount, 
+                    ...uiProps 
+                };
             });
             
-            // 6. Update State
+            // 7. Update State
             setElectionData({
                 election: election,
                 announcements: fetchedAnnouncements,
                 totalMembers: totalMembers,
                 totalCandidates: totalCandidates,
                 positions: fetchedPositions,
-                votedMembers: votedMembers, // Correctly set the counted votes
+                votedMembers: votedMembers,
             });
 
         } catch (error) {
-            console.error("CRITICAL DATA FETCH ERROR:", error.message, error.code);
-            setElectionData(prev => ({ 
-                ...prev, 
-                election: {name: "FETCH FAILED", description: "Check console for error.", status: "inactive"},
-                totalMembers: 0, totalCandidates: 0, votedMembers: 0, announcements: [], positions: []
-            }));
+            console.error("DATA FETCH ERROR:", error.message, error.code);
+            // Fallback data
+            setElectionData({
+                election: {
+                    name: "Election Dashboard", 
+                    description: "View candidates and election details below.", 
+                    status: "inactive"
+                },
+                announcements: [],
+                totalMembers: 0,
+                totalCandidates: 0,
+                positions: [],
+                votedMembers: 0,
+            });
         } finally {
             setLoading(false);
         }
-    }, []); 
+    }, []);
 
     // --- EFFECTS ---
     useEffect(() => {
@@ -203,7 +224,7 @@ export default function VoterScreen() {
         if (electionData.election && electionData.election.endDate) {
             setTimeRemaining(calculateTimeRemaining(electionData.election.endDate, electionData.election.status));
             
-            if (electionData.election.status === 'active') { // Only set interval if actively running
+            if (electionData.election.status === 'active') {
                 interval = setInterval(() => {
                     setTimeRemaining(calculateTimeRemaining(electionData.election.endDate, electionData.election.status));
                 }, 1000);
@@ -226,14 +247,33 @@ export default function VoterScreen() {
     }, [fadeAnim, slideAnim]);
 
     // --- HANDLERS AND RENDERERS ---
+   // In app/(tabs)/voterscreen.js
 
-    // ✅ Updated navigation calls to use router.push() or router.navigate()
-    const handlePositionPress = (route) => router.push(route); // Using router.push
+const handlePositionPress = (positionTitle) => {
+    // 1. Safety Check
+    if (!electionData.election?.id) {
+        console.error("No active election ID found");
+        return; 
+    }
+
+    // 2. Navigate to the LIST screen (app/candidates.js)
+    router.push({
+        pathname: "/candidates",  // <--- ENSURE THIS SAYS "/candidates"
+        params: { 
+            position: positionTitle,          
+            // electionId: electionData.election.id,     
+            electionName: electionData.election.name  
+        }
+    });
+};
+
     const handleVotePress = () => {
-        Animated.sequence([
-            Animated.timing(fadeAnim, { toValue: 0.8, duration: 200, useNativeDriver: true }),
-            Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-        ]).start(() => router.push('castVote')); // Using router.push
+        router.push({
+            pathname: '/castVote',
+            params: { 
+                electionId: electionData.election?.id 
+            }
+        });
     };
     
     const renderAnnouncementItem = ({ item }) => (
@@ -260,7 +300,9 @@ export default function VoterScreen() {
             <SafeAreaProvider>
                 <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
                     <ActivityIndicator size="large" color="#007BA7" />
-                    <Text style={{ marginTop: 10, color: '#0A1833' }}>Loading Election Data...</Text>
+                    <Text style={{ marginTop: 10, color: '#0A1833' }}>
+                        Loading Election Data...
+                    </Text>
                 </SafeAreaView>
             </SafeAreaProvider>
         );
@@ -281,7 +323,6 @@ export default function VoterScreen() {
                 >
                     {/* Header: Full-Screen Image and Gradient Overlay */}
                     <ImageBackground
-                        // Used a reliable placeholder image that matches your theme
                         source={{ uri: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?fm=jpg&q=60&w=3000&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8dm90aW5nfGVufDB8fDB8fHww' }}
                         style={styles.headerBackground}
                         imageStyle={styles.headerBackgroundImage}
@@ -289,19 +330,26 @@ export default function VoterScreen() {
                         <LinearGradient colors={['rgba(10,24,51,0.95)', 'rgba(0,123,167,0.8)']} style={styles.headerOverlay}>
                             <View style={styles.headerContent}>
                                 
-                                {/* 1. ELECTION NAME AT TOP (Removed logo) */}
-                                <Text style={styles.headerTitleLarge}>{electionData.election?.name || 'VOTER DASHBOARD'}</Text>
+                                <Text style={styles.headerTitleLarge}>
+                                    {electionData.election?.name || 'Election Dashboard'}
+                                </Text>
 
                                 <View style={styles.logoContainer}>
                                     <View style={[styles.liveIndicator, { marginBottom: 15 }]}>
                                         <View style={[styles.liveDot, { backgroundColor: isLive ? '#00D4FF' : '#FF4500' }]} />
-                                        <Text style={[styles.liveText, { color: isLive ? '#00D4FF' : '#FF4500' }]}>{isLive ? 'LIVE' : electionData.election?.status?.toUpperCase() || 'INACTIVE'}</Text>
+                                        <Text style={[styles.liveText, { color: isLive ? '#00D4FF' : '#FF4500' }]}>
+                                            {isLive ? 'LIVE' : electionData.election?.status?.toUpperCase() || 'INACTIVE'}
+                                        </Text>
                                     </View>
                                 </View>
-                                <Text style={styles.headerSubtitle}>{electionData.election?.description || 'View candidates and election details below.'}</Text>
+                                <Text style={styles.headerSubtitle}>
+                                    {electionData.election?.description || 'View candidates and election details below.'}
+                                </Text>
                                 <View style={styles.electionTimer}>
                                     <Ionicons name="time" size={14} color={isLive ? '#FFFFFF' : '#00D4FF'} />
-                                    <Text style={[styles.timerText, { color: isLive ? '#FFFFFF' : '#00D4FF' }]}>{timeRemaining}</Text> 
+                                    <Text style={[styles.timerText, { color: isLive ? '#FFFFFF' : '#00D4FF' }]}>
+                                        {timeRemaining}
+                                    </Text> 
                                 </View>
                             </View>
                         </LinearGradient>
@@ -352,7 +400,7 @@ export default function VoterScreen() {
                                         <TouchableOpacity
                                             key={position.title}
                                             style={styles.positionCard}
-                                            onPress={() => handlePositionPress(position.route)}
+                                           onPress={() => handlePositionPress(position.title)}
                                             activeOpacity={0.9}
                                         >
                                             <LinearGradient colors={position.gradient} style={styles.positionGradient}>
@@ -377,7 +425,9 @@ export default function VoterScreen() {
                                         <Ionicons name="shield-checkmark" size={28} color="#FFFFFF" />
                                         <View style={styles.voteTextContainer}>
                                             <Text style={styles.voteTitle}>Secure Voting Available</Text>
-                                            <Text style={styles.voteDescription}>Cast your vote through our encrypted platform</Text>
+                                            <Text style={styles.voteDescription}>
+                                                Cast your vote for election positions
+                                            </Text>
                                         </View>
                                     </View>
                                     <TouchableOpacity style={styles.voteButton} onPress={handleVotePress} activeOpacity={0.9}>
@@ -404,11 +454,13 @@ export default function VoterScreen() {
                         {electionData.announcements.length === 0 ? (
                             <View style={styles.emptyContentCard}>
                                 <Ionicons name="notifications-off-outline" size={30} color="#8E9AAF" />
-                                <Text style={styles.emptyContentText}>No announcements have been made yet.</Text>
+                                <Text style={styles.emptyContentText}>
+                                    No announcements have been made yet.
+                                </Text>
                             </View>
                         ) : (
                         <FlatList
-                            data={electionData.announcements}
+                            data={electionData.announcements.slice(0, 5)} // Limit to 5
                             renderItem={renderAnnouncementItem}
                             keyExtractor={(item) => item.id}
                             scrollEnabled={false}
@@ -440,7 +492,9 @@ export default function VoterScreen() {
                                 <Text style={styles.infoTitle}>Voting Guidelines</Text>
                                 <Text style={styles.infoDescription}>• One vote per position</Text>
                                 <Text style={styles.infoDescription}>• Student ID required</Text>
-                                <Text style={styles.infoDescription}>• Results: {electionData.election?.resultsPublished ? 'Published' : 'Pending'}</Text>
+                                <Text style={styles.infoDescription}>
+                                    • Results: {electionData.election?.resultsPublished ? 'Published' : 'Pending'}
+                                </Text>
                             </View>
                         </View>
                     </View>
@@ -455,7 +509,7 @@ const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: '#f8fafc' },
     container: { paddingBottom: 30, }, 
 
-    // HEADER STYLES (Adjusted for visual impressiveness)
+    // HEADER STYLES
     headerBackground: { width: '100%', height: 250, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
     headerBackgroundImage: { resizeMode: 'cover', width: '100%', height: '100%' },
     headerOverlay: { 
@@ -468,15 +522,36 @@ const styles = StyleSheet.create({
         borderBottomRightRadius: 30 
     },
     headerContent: { alignItems: 'center' },
-    headerTitleLarge: { fontSize: 24, fontWeight: 'bold', color: '#FFFFFF', textAlign: 'center', marginBottom: 4 }, // Added headerTitleLarge
+    headerTitleLarge: { 
+        fontSize: 24, 
+        fontWeight: 'bold', 
+        color: '#FFFFFF', 
+        textAlign: 'center', 
+        marginBottom: 4 
+    },
     logoContainer: { alignItems: 'center', marginBottom: 12 },
-    societyLogo: { width: 65, height: 65, borderRadius: 15, borderWidth: 3, borderColor: '#FFFFFF', marginBottom: 8 },
-    liveIndicator: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,212,255,0.2)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: '#00D4FF' },
+    liveIndicator: { 
+        flexDirection: 'row', 
+        alignItems: 'center', 
+        backgroundColor: 'rgba(0,212,255,0.2)', 
+        paddingHorizontal: 12, 
+        paddingVertical: 4, 
+        borderRadius: 12, 
+        borderWidth: 1, 
+        borderColor: '#00D4FF' 
+    },
     liveDot: { width: 6, height: 6, borderRadius: 3, marginRight: 6 },
     liveText: { fontSize: 10, fontWeight: 'bold' },
     headerTitle: { fontSize: 24, fontWeight: 'bold', color: '#FFFFFF', textAlign: 'center', marginBottom: 4 },
     headerSubtitle: { fontSize: 14, color: '#C6E5FF', textAlign: 'center', marginBottom: 10, fontWeight: '500' },
-    electionTimer: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15 },
+    electionTimer: { 
+        flexDirection: 'row', 
+        alignItems: 'center', 
+        backgroundColor: 'rgba(255,255,255,0.15)', 
+        paddingHorizontal: 12, 
+        paddingVertical: 6, 
+        borderRadius: 15 
+    },
     timerText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600', marginLeft: 4 },
 
     // STATS STYLES
@@ -575,4 +650,18 @@ const styles = StyleSheet.create({
     infoContent: { flex: 1 },
     infoTitle: { fontSize: 14, fontWeight: 'bold', color: '#0A1833', marginBottom: 6 },
     infoDescription: { fontSize: 12, color: '#666', fontWeight: '500', marginBottom: 2 },
+    
+    emptyContentCard: {
+        padding: 30,
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        marginBottom: 10,
+    },
+    emptyContentText: {
+        fontSize: 14,
+        color: '#666',
+        textAlign: 'center',
+        marginTop: 10,
+    },
 });
