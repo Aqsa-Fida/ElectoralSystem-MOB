@@ -11,7 +11,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyAwFkZxBWSjbHlJFzwfBjhc9a-ntQMVYHg",
   authDomain: "uni-society-electoral-system.firebaseapp.com",
   projectId: "uni-society-electoral-system",
-  storageBucket: "uni-society-electoral-system.firebasestorage.app",
+  storageBucket: "uni-society-electoral-system.appspot.com",
   messagingSenderId: "488826829648",
   appId: "1:488826829648:web:17a4c56aa34d5b42448a55",
   measurementId: "G-BLTBRP9CDL"

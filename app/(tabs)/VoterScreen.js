@@ -87,33 +87,47 @@ export default function VoterScreen() {
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(50)).current;
 
-    // --- DATA FETCHING LOGIC (SIMPLE QUERIES - NO INDEX NEEDED) ---
+    // --- DATA FETCHING LOGIC ---
     const fetchData = useCallback(async () => {
         try {
             console.log('Fetching election data...');
 
-            // 1. SIMPLE QUERY - Get all elections and find active one in JavaScript
+            // 1. Get ALL elections
             const electionsSnapshot = await getDocs(collection(db, 'elections'));
             
-            // Find active election
             let election = null;
             let electionId = null;
-            let electionName = "No Active Election";
+            let electionName = "No Election Found";
             
-            electionsSnapshot.forEach(doc => {
-                const electionData = doc.data();
-                if (electionData.status === 'active') {
-                    election = { id: doc.id, ...electionData };
-                    electionId = doc.id;
-                    electionName = electionData.name;
-                }
+            const allElections = electionsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+            // Sort to find the most relevant election (Active > Pending/Ended)
+            allElections.sort((a, b) => {
+                const dateA = a.startDate?.toDate ? a.startDate.toDate() : new Date(0);
+                const dateB = b.startDate?.toDate ? b.startDate.toDate() : new Date(0);
+                return dateB - dateA;
             });
+
+            // Try to find an ACTIVE one first
+            const activeElection = allElections.find(e => e.status === 'active');
+            
+            if (activeElection) {
+                election = activeElection;
+            } else if (allElections.length > 0) {
+                // If no active election, take the most recent one (Pending or Ended)
+                election = allElections[0];
+            }
+
+            if (election) {
+                electionId = election.id;
+                electionName = election.name;
+            }
             
             // 2. Fetch total users (members)
             const usersSnapshot = await getDocs(collection(db, 'users'));
             const totalMembers = usersSnapshot.size;
             
-            // 3. Fetch Announcements - SIMPLE QUERY
+            // 3. Fetch Announcements
             const announcementsSnapshot = await getDocs(collection(db, 'announcements'));
 
             const fetchedAnnouncements = announcementsSnapshot.docs.map((doc) => {
@@ -136,25 +150,23 @@ export default function VoterScreen() {
                     ...data 
                 };
             }).sort((a, b) => {
-                // Sort by date in JavaScript
                 const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(0);
                 const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(0);
                 return dateB.getTime() - dateA.getTime();
             });
             
-            // 4. Get All Candidates - SIMPLE QUERY (filter approved in JavaScript)
+            // 4. Get All Candidates
             const candidatesSnapshot = await getDocs(collection(db, 'candidates'));
             const allCandidates = candidatesSnapshot.docs.map(doc => doc.data());
             
-            // Filter approved candidates in JavaScript (no index needed)
+            // Filter approved candidates
             const approvedCandidates = allCandidates.filter(candidate => candidate.approvedAt !== null);
             const totalCandidates = approvedCandidates.length;
 
-            // 5. Fetch Votes for this election
+            // 5. Fetch Votes for this election (Even if ended)
             let votedMembers = 0;
             if (electionId) {
                 const votesSnapshot = await getDocs(collection(db, 'votes'));
-                // Filter votes by electionId in JavaScript
                 votesSnapshot.forEach(doc => {
                     const voteData = doc.data();
                     if (voteData.electionId === electionId) {
@@ -195,7 +207,6 @@ export default function VoterScreen() {
 
         } catch (error) {
             console.error("DATA FETCH ERROR:", error.message, error.code);
-            // Fallback data
             setElectionData({
                 election: {
                     name: "Election Dashboard", 
@@ -219,7 +230,6 @@ export default function VoterScreen() {
     }, [fetchData]);
 
     useEffect(() => {
-        // Time remaining update loop
         let interval;
         if (electionData.election && electionData.election.endDate) {
             setTimeRemaining(calculateTimeRemaining(electionData.election.endDate, electionData.election.status));
@@ -239,33 +249,26 @@ export default function VoterScreen() {
     }, [loading, electionData.election]);
 
     useEffect(() => {
-        // Animation
         Animated.parallel([
             Animated.timing(fadeAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
             Animated.timing(slideAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
         ]).start();
     }, [fadeAnim, slideAnim]);
 
-    // --- HANDLERS AND RENDERERS ---
-   // In app/(tabs)/voterscreen.js
-
-const handlePositionPress = (positionTitle) => {
-    // 1. Safety Check
-    if (!electionData.election?.id) {
-        console.error("No active election ID found");
-        return; 
-    }
-
-    // 2. Navigate to the LIST screen (app/candidates.js)
-    router.push({
-        pathname: "/candidates",  // <--- ENSURE THIS SAYS "/candidates"
-        params: { 
-            position: positionTitle,          
-            // electionId: electionData.election.id,     
-            electionName: electionData.election.name  
+    const handlePositionPress = (positionTitle) => {
+        if (!electionData.election?.id) {
+            console.error("No election ID found");
+            return; 
         }
-    });
-};
+
+        router.push({
+            pathname: "/candidates",
+            params: { 
+                position: positionTitle,          
+                electionName: electionData.election.name  
+            }
+        });
+    };
 
     const handleVotePress = () => {
         router.push({
@@ -308,9 +311,7 @@ const handlePositionPress = (positionTitle) => {
         );
     }
 
-    // --- MAIN RENDER ---
     const isLive = electionData.election?.status === 'active';
-    const isInactive = electionData.election?.status !== 'active';
 
     return (
         <SafeAreaProvider>
@@ -321,7 +322,7 @@ const handlePositionPress = (positionTitle) => {
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={styles.container}
                 >
-                    {/* Header: Full-Screen Image and Gradient Overlay */}
+                    {/* Header */}
                     <ImageBackground
                         source={{ uri: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?fm=jpg&q=60&w=3000&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8dm90aW5nfGVufDB8fDB8fHww' }}
                         style={styles.headerBackground}
@@ -335,10 +336,10 @@ const handlePositionPress = (positionTitle) => {
                                 </Text>
 
                                 <View style={styles.logoContainer}>
-                                    <View style={[styles.liveIndicator, { marginBottom: 15 }]}>
-                                        <View style={[styles.liveDot, { backgroundColor: isLive ? '#00D4FF' : '#FF4500' }]} />
-                                        <Text style={[styles.liveText, { color: isLive ? '#00D4FF' : '#FF4500' }]}>
-                                            {isLive ? 'LIVE' : electionData.election?.status?.toUpperCase() || 'INACTIVE'}
+                                    <View style={[styles.liveIndicator, { marginBottom: 15, borderColor: isLive ? '#00D4FF' : '#8E9AAF', backgroundColor: isLive ? 'rgba(0,212,255,0.2)' : 'rgba(142, 154, 175, 0.2)' }]}>
+                                        <View style={[styles.liveDot, { backgroundColor: isLive ? '#00D4FF' : '#8E9AAF' }]} />
+                                        <Text style={[styles.liveText, { color: isLive ? '#00D4FF' : '#8E9AAF' }]}>
+                                            {electionData.election?.status?.toUpperCase() || 'INACTIVE'}
                                         </Text>
                                     </View>
                                 </View>
@@ -355,7 +356,7 @@ const handlePositionPress = (positionTitle) => {
                         </LinearGradient>
                     </ImageBackground>
 
-                    {/* Stats: Dynamic Counts */}
+                    {/* Stats */}
                     <Animated.View style={[styles.statsContainer, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
                         <View style={styles.statItem}>
                             <Ionicons name="people" size={20} color="#0A1833" />
@@ -376,76 +377,65 @@ const handlePositionPress = (positionTitle) => {
                         </View>
                     </Animated.View>
 
-                    {/* CONDITIONAL CONTENT AREA */}
-                    {isInactive || electionData.positions.length === 0 ? (
-                        <View style={styles.inactiveMessageContainer}>
-                            <Ionicons name="hourglass-outline" size={50} color="#666" />
-                            <Text style={styles.inactiveMessageTitle}>
-                                {electionData.election?.status === 'ended' ? "Election Results Finalized" : "Voting Not Open Yet"}
-                            </Text>
-                            <Text style={styles.inactiveMessageSubtitle}>
-                                Stay tuned! Check the announcements below for the official election schedule.
-                            </Text>
-                        </View>
-                    ) : (
-                        <>
-                            {/* Positions: Dynamic Grid (Only visible when active) */}
-                            <View style={styles.positionsSection}>
-                                <View style={styles.sectionHeader}>
-                                    <Text style={styles.sectionTitle}>Election Positions</Text>
-                                    <Text style={styles.sectionSubtitle}>Tap to view candidates</Text>
-                                </View>
-                                <View style={styles.positionsGrid}>
-                                    {electionData.positions.map((position) => (
-                                        <TouchableOpacity
-                                            key={position.title}
-                                            style={styles.positionCard}
-                                           onPress={() => handlePositionPress(position.title)}
-                                            activeOpacity={0.9}
-                                        >
-                                            <LinearGradient colors={position.gradient} style={styles.positionGradient}>
-                                                <View style={styles.positionHeader}>
-                                                    <Ionicons name={position.icon} size={24} color="#FFFFFF" />
-                                                    <View style={styles.candidateCount}>
-                                                        <Text style={styles.countText}>{position.count}</Text>
-                                                    </View>
-                                                </View>
-                                                <Text style={styles.positionTitle}>{position.title}</Text>
-                                                <Text style={styles.positionCount}>{position.count} Candidates</Text>
-                                            </LinearGradient>
-                                        </TouchableOpacity>
-                                    ))}
-                                </View>
+                    {/* Positions Grid (Always Visible if positions exist) */}
+                    {electionData.positions.length > 0 && (
+                        <View style={styles.positionsSection}>
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>Election Positions</Text>
+                                <Text style={styles.sectionSubtitle}>Tap to view candidates</Text>
                             </View>
-
-                            {/* Vote Now Button (Only visible when active) */}
-                            <Animated.View style={[styles.voteSection, { opacity: fadeAnim, transform: [{ scale: fadeAnim }] }]}>
-                                <LinearGradient colors={['#0A1833', '#007BA7']} style={styles.voteCard}>
-                                    <View style={styles.voteHeader}>
-                                        <Ionicons name="shield-checkmark" size={28} color="#FFFFFF" />
-                                        <View style={styles.voteTextContainer}>
-                                            <Text style={styles.voteTitle}>Secure Voting Available</Text>
-                                            <Text style={styles.voteDescription}>
-                                                Cast your vote for election positions
-                                            </Text>
-                                        </View>
-                                    </View>
-                                    <TouchableOpacity style={styles.voteButton} onPress={handleVotePress} activeOpacity={0.9}>
-                                        <LinearGradient colors={['#FFFFFF', '#F5F7FA']} style={styles.voteButtonGradient}>
-                                            <Ionicons name="checkmark-done-circle" size={20} color="#007BA7" />
-                                            <Text style={styles.voteButtonText}>Vote Now</Text>
+                            <View style={styles.positionsGrid}>
+                                {electionData.positions.map((position) => (
+                                    <TouchableOpacity
+                                        key={position.title}
+                                        style={styles.positionCard}
+                                        onPress={() => handlePositionPress(position.title)}
+                                        activeOpacity={0.9}
+                                    >
+                                        <LinearGradient colors={position.gradient} style={styles.positionGradient}>
+                                            <View style={styles.positionHeader}>
+                                                <Ionicons name={position.icon} size={24} color="#FFFFFF" />
+                                                <View style={styles.candidateCount}>
+                                                    <Text style={styles.countText}>{position.count}</Text>
+                                                </View>
+                                            </View>
+                                            <Text style={styles.positionTitle}>{position.title}</Text>
+                                            <Text style={styles.positionCount}>{position.count} Candidates</Text>
                                         </LinearGradient>
                                     </TouchableOpacity>
-                                    <View style={styles.voteStats}>
-                                        <Ionicons name="lock-closed" size={12} color="#C6E5FF" />
-                                        <Text style={styles.voteStatsText}>{electionData.votedMembers} votes cast</Text>
-                                    </View>
-                                </LinearGradient> 
-                            </Animated.View>
-                        </>
+                                ))}
+                            </View>
+                        </View>
                     )}
 
-                    {/* Announcements: Dynamic List (Always visible) */}
+                    {/* Vote Now Button (Only Visible if Active) */}
+                    {isLive && (
+                        <Animated.View style={[styles.voteSection, { opacity: fadeAnim, transform: [{ scale: fadeAnim }] }]}>
+                            <LinearGradient colors={['#0A1833', '#007BA7']} style={styles.voteCard}>
+                                <View style={styles.voteHeader}>
+                                    <Ionicons name="shield-checkmark" size={28} color="#FFFFFF" />
+                                    <View style={styles.voteTextContainer}>
+                                        <Text style={styles.voteTitle}>Secure Voting Available</Text>
+                                        <Text style={styles.voteDescription}>
+                                            Cast your vote for election positions
+                                        </Text>
+                                    </View>
+                                </View>
+                                <TouchableOpacity style={styles.voteButton} onPress={handleVotePress} activeOpacity={0.9}>
+                                    <LinearGradient colors={['#FFFFFF', '#F5F7FA']} style={styles.voteButtonGradient}>
+                                        <Ionicons name="checkmark-done-circle" size={20} color="#007BA7" />
+                                        <Text style={styles.voteButtonText}>Vote Now</Text>
+                                    </LinearGradient>
+                                </TouchableOpacity>
+                                <View style={styles.voteStats}>
+                                    <Ionicons name="lock-closed" size={12} color="#C6E5FF" />
+                                    <Text style={styles.voteStatsText}>{electionData.votedMembers} votes cast</Text>
+                                </View>
+                            </LinearGradient> 
+                        </Animated.View>
+                    )}
+
+                    {/* Announcements */}
                     <View style={styles.announcementsSection}>
                         <View style={styles.sectionHeader}>
                             <Text style={styles.sectionTitle}>Election Updates</Text>
@@ -460,7 +450,7 @@ const handlePositionPress = (positionTitle) => {
                             </View>
                         ) : (
                         <FlatList
-                            data={electionData.announcements.slice(0, 5)} // Limit to 5
+                            data={electionData.announcements.slice(0, 5)} // Kept Slice(0,5) as requested
                             renderItem={renderAnnouncementItem}
                             keyExtractor={(item) => item.id}
                             scrollEnabled={false}
@@ -468,7 +458,7 @@ const handlePositionPress = (positionTitle) => {
                         )}
                     </View>
 
-                    {/* Info: Dynamic Dates & Hardcoded Guidelines */}
+                    {/* Info */}
                     <View style={styles.infoSection}>
                         <View style={styles.infoCard}>
                             <View style={styles.infoIcon}>
@@ -574,32 +564,6 @@ const styles = StyleSheet.create({
     statNumber: { fontSize: 18, fontWeight: 'bold', color: '#0A1833', marginTop: 4, marginBottom: 2 },
     statLabel: { fontSize: 10, color: '#666', fontWeight: '600' },
     statDivider: { width: 1, height: 30, backgroundColor: '#E5E9F0' },
-
-    // INACTIVE/ENDED MESSAGE STYLES
-    inactiveMessageContainer: {
-        padding: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 50,
-        backgroundColor: '#F0F4F8',
-        marginHorizontal: 20,
-        borderRadius: 15,
-        borderColor: '#E0E5EB',
-        borderWidth: 1,
-    },
-    inactiveMessageTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#0A1833',
-        marginTop: 15,
-        textAlign: 'center',
-    },
-    inactiveMessageSubtitle: {
-        fontSize: 13,
-        color: '#666',
-        marginTop: 5,
-        textAlign: 'center',
-    },
 
     // POSITIONS STYLES
     positionsSection: { marginVertical: 20, paddingHorizontal: 15 },

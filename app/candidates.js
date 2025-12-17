@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'; // Added orderBy
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -28,13 +28,16 @@ const POSITION_ICON_MAP = {
   'Secretary': 'document-text',
   'General Secretary': 'briefcase',
   'Treasurer': 'wallet',
+  'All': 'layers', // Icon for All
 };
 
 const CandidatesScreen = () => {
   const router = useRouter();
   const params = useLocalSearchParams();
   
-  const position = params.position || 'President';
+  // 1. CHANGE DEFAULT TO 'All'
+  // If params.position is missing, it becomes 'All'
+  const position = params.position || 'All'; 
   const electionName = params.electionName; 
   
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -49,11 +52,24 @@ const CandidatesScreen = () => {
     try {
       console.log('Fetching candidates for:', position);
       
-      const q = query(
-        collection(db, 'candidates'),
-        where('position', '==', position),
-        where('approvedAt', '!=', null)
-      );
+      const candidatesRef = collection(db, 'candidates');
+      let q;
+
+      // 2. CONDITIONAL QUERY LOGIC
+      if (position === 'All') {
+        // If 'All', fetch EVERY approved candidate
+        q = query(
+          candidatesRef,
+          where('approvedAt', '!=', null)
+        );
+      } else {
+        // Otherwise, fetch ONLY the specific position
+        q = query(
+          candidatesRef,
+          where('position', '==', position),
+          where('approvedAt', '!=', null)
+        );
+      }
       
       const querySnapshot = await getDocs(q);
       
@@ -64,14 +80,9 @@ const CandidatesScreen = () => {
           // --- ROBUST USER FETCHING ---
           if (cData.userId) {
              try {
-                 console.log(`Fetching user profile for candidate: ${cData.name} (ID: ${cData.userId})`);
                  const userSnap = await getDoc(doc(db, "users", cData.userId));
-                 
                  if (userSnap.exists()) {
                      userData = userSnap.data();
-                     console.log("User data found:", userData.fullName);
-                 } else {
-                     console.warn("User document not found for ID:", cData.userId);
                  }
              } catch (e) {
                  console.error("Error fetching user data", e);
@@ -79,19 +90,14 @@ const CandidatesScreen = () => {
           }
 
           // --- INTELLIGENT FALLBACKS ---
-          // 1. Name: Try User Full Name -> Candidate Name -> 'Unknown'
           const finalName = userData.fullName || cData.name || cData.fullName || 'Unknown Candidate';
-          
-          // 2. Semester: Try User Semester -> Candidate Year -> Candidate RegNo -> 'Student'
           const finalSemester = userData.semester || cData.semester || cData.year || cData.regNo || 'Student';
-
-          // 3. Society: Try User Society -> 'STEM Society'
           const finalSociety = userData.society || 'STEM Society';
 
           return {
             id: document.id,
             name: finalName,
-            position: cData.position || '',
+            position: cData.position || 'Unknown', // Important for 'All' view
             image: cData.image || userData.profileImage || cData.imageUrl || '', 
             slogan: cData.slogan || '',
             semester: finalSemester, 
@@ -99,13 +105,18 @@ const CandidatesScreen = () => {
             manifesto: cData.description || cData.manifesto || '',
             department: cData.department || userData.department || '',
             approvedAt: cData.approvedAt?.toDate() || null,
+            videos: cData.videos || [],          
+            presentations: cData.presentations || [], 
+            brochures: cData.brochures || [],     
+            images: cData.images || []            
           };
       }));
 
+      // 3. Set Society Name (from first candidate if available)
       if (fetchedCandidates.length > 0) {
-          setSocietyName(fetchedCandidates[0].society);
+          setSocietyName(fetchedCandidates[0].society.toUpperCase());
       } else {
-          setSocietyName("STEM Society");
+          setSocietyName("SOCIETY ELECTION");
       }
 
       setCandidates(fetchedCandidates);
@@ -149,7 +160,7 @@ const CandidatesScreen = () => {
         videos: JSON.stringify(candidate.videos || []),
         presentations: JSON.stringify(candidate.presentations || []),
         brochures: JSON.stringify(candidate.brochures || []),
-        images: JSON.stringify(candidate.images || []) // If you have a gallery
+        images: JSON.stringify(candidate.images || []) 
       },
     });
   };
@@ -182,11 +193,11 @@ const CandidatesScreen = () => {
             
             <View style={styles.headerMain}>
               <Ionicons 
-                name={POSITION_ICON_MAP[position] || 'ribbon'} 
+                name={POSITION_ICON_MAP[position] || 'layers'} 
                 size={32} 
                 color="#FFFFFF" 
               />
-              <Text style={styles.headerTitle}>{position}s</Text>
+              <Text style={styles.headerTitle}>{position === 'All' ? 'All Candidates' : position + 's'}</Text>
               <Text style={styles.headerSubtitle}>{societyName}</Text>
             </View>
             
@@ -220,7 +231,7 @@ const CandidatesScreen = () => {
                   </Text>
                 </View>
               ) : (
-                candidates.map((candidate, index) => (
+                candidates.map((candidate) => (
                   <Animated.View key={candidate.id} style={styles.candidateCard}>
                     <View style={styles.imageContainer}>
                       <Image
@@ -228,13 +239,15 @@ const CandidatesScreen = () => {
                         style={styles.candidateImage}
                       />
                       <LinearGradient colors={['transparent', 'rgba(10, 24, 51, 0.9)']} style={styles.imageGradient} />
-                      
-                     
                     </View>
 
                     <View style={styles.candidateInfo}>
                       <Text style={styles.candidateName} numberOfLines={1}>{candidate.name}</Text>
                       
+                      {/* Show Position name if we are in 'All' view */}
+                      <Text style={styles.candidatePosition}>
+                        {candidate.position}
+                      </Text>
                       
                       {candidate.slogan ? (
                         <View style={styles.sloganContainer}>
@@ -300,17 +313,8 @@ const styles = StyleSheet.create({
   candidateImage: { width: '100%', height: '100%', resizeMode: 'cover' },
   imageGradient: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 60 },
   
-  semesterIndicator: { 
-    position: 'absolute', bottom: 8, left: 8, 
-    flexDirection: 'row', alignItems: 'center', 
-    backgroundColor: 'rgba(0,0,0,0.6)', 
-    paddingHorizontal: 8, paddingVertical: 4, 
-    borderRadius: 8 
-  },
-  semesterText: { color: '#FFFFFF', fontSize: 10, fontWeight: '600', marginLeft: 4 },
-  
   candidateInfo: { padding: 12 },
-  candidateName: { fontSize: 15, fontWeight: 'bold', color: '#0A1833', marginBottom: 4, textAlign: 'center' },
+  candidateName: { fontSize: 15, fontWeight: 'bold', color: '#0A1833', marginBottom: 2, textAlign: 'center' },
   candidatePosition: { fontSize: 11, color: '#007BA7', fontWeight: '600', marginBottom: 8, textAlign: 'center', textTransform: 'uppercase' },
   
   sloganContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 12, height: 32 },

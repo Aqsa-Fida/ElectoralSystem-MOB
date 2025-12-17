@@ -24,6 +24,13 @@ import { auth, db } from "../../firebase/config";
 
 const { width } = Dimensions.get("window");
 
+// 👇👇👇 PASTE YOUR CLOUDINARY DETAILS HERE 👇👇👇
+const CLOUD_NAME = "der53rpr0";       
+const UPLOAD_PRESET = "ml_default"; 
+
+// Limits: 10MB for videos to keep app fast (10 * 1024 * 1024)
+const MAX_VIDEO_SIZE = 10485760; 
+
 const COLORS = {
     darkBlue: '#0A1833',
     teal: '#007BA7',
@@ -38,6 +45,7 @@ const COLORS = {
 
 export default function CandidateDashboard() {
     const [loading, setLoading] = useState(true);
+    const [uploading, setUploading] = useState(false); // New state specifically for upload spinner
     const [userData, setUserData] = useState({ name: "" });
     const [candidateData, setCandidateData] = useState({
         position: "",
@@ -60,14 +68,13 @@ export default function CandidateDashboard() {
         Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }).start();
 
         if (!auth.currentUser) {
-            Alert.alert("Error", "You are not signed in");
+            Alert.alert("Access Denied", "Please sign in to view your dashboard.");
             setLoading(false);
             return;
         }
 
         const uid = auth.currentUser.uid;
-        console.log("%c CURRENT USER UID → " + uid, "background: #00D4FF; color: black; font-size: 16px; font-weight: bold");
-
+        
         const userRef = doc(db, "users", uid);
         const candidateRef = doc(db, "candidates", uid);
 
@@ -75,12 +82,11 @@ export default function CandidateDashboard() {
             if (snap.exists()) {
                 setUserData({ name: snap.data().username || "Candidate" });
             }
-        }, (err) => console.error("users snapshot error:", err));
+        });
 
         const unsubCandidate = onSnapshot(candidateRef, (snap) => {
             if (snap.exists()) {
                 const d = snap.data();
-                console.log("Candidate data loaded:", d);
                 setCandidateData({
                     position: d.position || "",
                     manifesto: d.description || "",
@@ -92,7 +98,6 @@ export default function CandidateDashboard() {
                     presentations: d.presentations || []
                 });
             } else {
-                console.log("candidates document missing → creating new one");
                 const initData = {
                     position: "Set Position",
                     description: "Write your manifesto here...",
@@ -103,18 +108,12 @@ export default function CandidateDashboard() {
                     videos: [],
                     presentations: []
                 };
-                setDoc(candidateRef, initData, { merge: true })
-                    .then(() => console.log("Candidate document created"))
-                    .catch(e => console.error("Failed to create candidate doc:", e));
-                setCandidateData(prev => ({
-                    ...prev,
-                    ...initData,
-                    manifesto: initData.description
-                }));
+                setDoc(candidateRef, initData, { merge: true });
+                setCandidateData(prev => ({ ...prev, ...initData, manifesto: initData.description }));
             }
             setLoading(false);
         }, (err) => {
-            console.error("candidates snapshot error:", err);
+            console.error(err);
             setLoading(false);
         });
 
@@ -124,36 +123,87 @@ export default function CandidateDashboard() {
         };
     }, []);
 
-    const handleUpdate = async (field, value, isUserDoc = false) => {
+    const handleUpdate = async (field, value) => {
         if (!auth.currentUser) return;
         const uid = auth.currentUser.uid;
-        const ref = isUserDoc ? doc(db, "users", uid) : doc(db, "candidates", uid);
+        // Check if updating user profile or candidate profile
+        const isUserField = field === "username"; 
+        const ref = isUserField ? doc(db, "users", uid) : doc(db, "candidates", uid);
         const firestoreField = field === "manifesto" ? "description" : field;
 
         try {
             await updateDoc(ref, { [firestoreField]: value });
-            console.log(`Updated ${firestoreField}:`, value);
         } catch (err) {
-            console.error("Update failed:", err);
-            Alert.alert("Error", "Failed to save changes");
+            Alert.alert("Save Failed", "Could not save your changes. Please check your internet connection.");
         }
     };
 
     const toggleEditProfile = () => {
         if (isEditing.profile) {
-            handleUpdate("username", userData.name, true);
-            handleUpdate("position", candidateData.position, false);
-            handleUpdate("slogan", candidateData.slogan, false);
-            handleUpdate("bio", candidateData.bio, false);
+            handleUpdate("username", userData.name);
+            handleUpdate("position", candidateData.position);
+            handleUpdate("slogan", candidateData.slogan);
+            handleUpdate("bio", candidateData.bio);
         }
         setIsEditing(p => ({ ...p, profile: !p.profile }));
     };
 
     const toggleEditManifesto = () => {
         if (isEditing.manifesto) {
-            handleUpdate("manifesto", candidateData.manifesto, false);
+            handleUpdate("manifesto", candidateData.manifesto);
         }
         setIsEditing(p => ({ ...p, manifesto: !p.manifesto }));
+    };
+
+    // --- SMART UPLOAD FUNCTION ---
+    const uploadToCloudinary = async (fileUri, resourceType) => {
+        if (!CLOUD_NAME || CLOUD_NAME === 'your_cloud_name') {
+            Alert.alert("Configuration Error", "App developer needs to set Cloud Name.");
+            return null;
+        }
+
+        const data = new FormData();
+        data.append('file', {
+            uri: fileUri,
+            type: resourceType === 'video' ? 'video/mp4' : 'image/jpeg', 
+            name: resourceType === 'video' ? 'upload.mp4' : 'upload.jpg',
+        });
+        
+        data.append('upload_preset', UPLOAD_PRESET);
+
+        // Dynamically choose endpoint based on file type (image vs video)
+        // This fixes the "Invalid image format" error
+        const endpointType = resourceType === 'video' ? 'video' : 'image';
+        const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/${endpointType}/upload`;
+
+        try {
+            const res = await fetch(apiUrl, {
+                method: 'post',
+                body: data
+            });
+            
+            const result = await res.json();
+            
+            if (result.error) {
+                console.log("Cloudinary Error:", result.error.message);
+                // Friendly error mapping
+                if (result.error.message.includes("File size too large")) {
+                    throw new Error("This file is too big for the free server. Please compress it or choose a smaller one.");
+                } else if (result.error.message.includes("Invalid image file")) {
+                    throw new Error("Format not supported. Please try a standard JPG, PNG or MP4.");
+                } else {
+                    throw new Error("Server rejected the file. Please try again later.");
+                }
+            }
+
+            if (result.secure_url) {
+                return result.secure_url;
+            } else {
+                throw new Error("Upload failed. No link received.");
+            }
+        } catch (e) {
+            throw e;
+        }
     };
 
     const pickImage = async () => {
@@ -161,78 +211,127 @@ export default function CandidateDashboard() {
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
             allowsEditing: true,
             aspect: [1, 1],
-            quality: 0.7,
+            quality: 0.5, // Reduced quality for faster uploads
         });
         if (!result.canceled) {
-            const uri = result.assets[0].uri;
-            setCandidateData(p => ({ ...p, image: uri }));
-            handleUpdate("image", uri, false);
+            setUploading(true);
+            try {
+                // Profile pictures are always 'image'
+                const url = await uploadToCloudinary(result.assets[0].uri, 'image');
+                if (url) {
+                    setCandidateData(p => ({ ...p, image: url }));
+                    handleUpdate("image", url);
+                }
+            } catch (e) {
+                Alert.alert("Upload Failed", e.message);
+            } finally {
+                setUploading(false);
+            }
         }
     };
 
     const addDocument = async (key) => {
-        const types = key === "brochures"
-            ? ["image/*", "application/pdf"]
-            : key === "videos"
-            ? ["video/*"]
-            : ["application/pdf"];
+        // Define accepted types
+        const typeMapping = {
+            "brochures": ["image/*", "application/pdf"],
+            "videos": ["video/*"],
+            "presentations": ["application/pdf"]
+        };
             
         const result = await DocumentPicker.getDocumentAsync({
-            type: types,
+            type: typeMapping[key],
             copyToCacheDirectory: true
         });
+
         if (result.canceled) return;
 
         const file = result.assets[0];
-        const newItem = {
-            name: file.name,
-            uri: file.uri,
-            mimeType: file.mimeType,
-            uploadedAt: new Date().toISOString()
-        };
 
-        const updated = [...candidateData[key], newItem];
-        setCandidateData(p => ({ ...p, [key]: updated }));
-        handleUpdate(key, updated, false);
+        // 1. SIZE CHECK: Prevent big files (Slow & Error prone)
+        if (key === 'videos' && file.size > MAX_VIDEO_SIZE) {
+            Alert.alert(
+                "File Too Large", 
+                "To ensure fast performance for students, please keep videos under 10MB. Try compressing your video or choose a shorter clip."
+            );
+            return;
+        }
+
+        setUploading(true);
+
+        try {
+            // 2. TYPE DETECTION
+            // If it's the 'videos' key, FORCE 'video' type. Otherwise use 'image' (Cloudinary handles PDFs as images often)
+            let resourceType = key === 'videos' ? 'video' : 'image';
+            
+            console.log(`Starting upload... Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
+            
+            const downloadUrl = await uploadToCloudinary(file.uri, resourceType);
+            
+            if (downloadUrl) {
+                const newItem = {
+                    name: file.name,
+                    uri: downloadUrl, 
+                    mimeType: file.mimeType,
+                    uploadedAt: new Date().toISOString()
+                };
+
+                const updated = [...candidateData[key], newItem];
+                setCandidateData(p => ({ ...p, [key]: updated }));
+                await handleUpdate(key, updated);
+                
+                Alert.alert("Success", "File uploaded successfully!");
+            }
+
+        } catch (error) {
+           Alert.alert("Upload Failed", error.message || "Something went wrong. Check your internet connection.");
+        } finally {
+            setUploading(false);
+        }
     };
 
     const removeMedia = (key, index) => {
-        Alert.alert("Delete Item", "Are you sure you want to remove this?", [
-            { text: "Cancel" },
+        Alert.alert("Remove Item", "Are you sure you want to delete this?", [
+            { text: "Cancel", style: "cancel" },
             {
                 text: "Delete",
                 style: "destructive",
                 onPress: () => {
                     const updated = candidateData[key].filter((_, i) => i !== index);
                     setCandidateData(p => ({ ...p, [key]: updated }));
-                    handleUpdate(key, updated, false);
+                    handleUpdate(key, updated);
                 }
             }
         ]);
     };
 
     const addVideoLink = () => {
-        Alert.prompt("Add Video", "Enter YouTube or Vimeo link", [
+        Alert.prompt("Add Video Link", "Paste a YouTube or Vimeo link here:", [
             { text: "Cancel", style: "cancel" },
             {
-                text: "Add",
+                text: "Add Link",
                 onPress: (url) => {
                     if (url && url.trim()) {
-                        const newVideo = { url: url.trim(), id: Date.now() };
+                        const newVideo = { 
+                            name: "External Video Link", 
+                            uri: url.trim(), 
+                            id: Date.now(),
+                            isExternal: true 
+                        };
                         const updated = [...candidateData.videos, newVideo];
                         setCandidateData(p => ({ ...p, videos: updated }));
-                        handleUpdate("videos", updated, false);
+                        handleUpdate("videos", updated);
                     }
                 }
             }
         ]);
     };
 
+    // Full screen loading for initial data fetch
     if (loading) {
         return (
             <View style={styles.centerContainer}>
                 <ActivityIndicator size="large" color={COLORS.highlight} />
-                <Text style={styles.loadingText}>Loading Profile...</Text>
+                <Text style={styles.loadingText}>Loading Dashboard...</Text>
             </View>
         );
     }
@@ -245,6 +344,18 @@ export default function CandidateDashboard() {
             behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
             <StatusBar barStyle="light-content" />
+            
+            {/* Overlay Spinner for Uploads */}
+            {uploading && (
+                <View style={styles.uploadOverlay}>
+                    <View style={styles.uploadBox}>
+                        <ActivityIndicator size="large" color={COLORS.teal} />
+                        <Text style={styles.uploadText}>Uploading...</Text>
+                        <Text style={styles.uploadSubText}>Please wait, do not close app.</Text>
+                    </View>
+                </View>
+            )}
+
             <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
                 <ScrollView showsVerticalScrollIndicator={false}>
                     {/* Profile Header */}
@@ -407,7 +518,7 @@ export default function CandidateDashboard() {
 
                             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                                 {candidateData.videos.length > 0 ? candidateData.videos.map((v, i) => (
-                                    <View key={v.id} style={styles.videoItem}>
+                                    <View key={v.id || i} style={styles.videoItem}>
                                         <TouchableOpacity onPress={() => removeMedia("videos", i)} style={styles.deleteBadge}>
                                             <Ionicons name="close-circle" size={24} color="red" />
                                         </TouchableOpacity>
@@ -474,6 +585,35 @@ const styles = StyleSheet.create({
         marginTop: 10, 
         fontSize: 16 
     },
+    // New Styles for Upload Overlay
+    uploadOverlay: {
+        position: 'absolute',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 1000
+    },
+    uploadBox: {
+        backgroundColor: COLORS.white,
+        padding: 25,
+        borderRadius: 16,
+        alignItems: 'center',
+        width: 200
+    },
+    uploadText: {
+        marginTop: 15,
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: COLORS.darkBlue
+    },
+    uploadSubText: {
+        fontSize: 12,
+        color: COLORS.textGray,
+        marginTop: 5,
+        textAlign: 'center'
+    },
+    // Existing Styles
     profileHeader: { 
         paddingTop: 60,
         paddingBottom: 30,

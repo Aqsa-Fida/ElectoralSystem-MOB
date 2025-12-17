@@ -1,15 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+// import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { LinearGradient } from "expo-linear-gradient";
+import * as Sharing from 'expo-sharing';
 import { addDoc, collection, deleteDoc, doc, getDocs, onSnapshot, query, setDoc, Timestamp, updateDoc, where } from "firebase/firestore";
 import * as Papa from "papaparse";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Modal, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { auth, db } from "../firebase/config";
 
-// --- MANDATORY DEFAULT POSITIONS (Adopted from your input) ---
+// --- MANDATORY DEFAULT POSITIONS ---
 const SOCIETY_POSITIONS = [
     'President',
     'Vice president',
@@ -17,9 +19,8 @@ const SOCIETY_POSITIONS = [
     'General Secretary',
     'Treasurer',
 ];
-// ----------------------------------------------------------------
 
-// New Color Palette
+// Enhanced Color Palette
 const COLORS = {
   darkBlue: '#0A1833',
   teal: '#007BA7',
@@ -32,36 +33,75 @@ const COLORS = {
   borderGray: '#E5E9F0',
   textGray: '#8E9AAF',
   highlight: '#00D4FF',
-  overlay: 'rgba(10,24,51,0.92)',
-  overlayEnd: 'rgba(0,123,167,0.88)',
+  overlay: 'rgba(10,24,51,0.95)',
+  overlayEnd: 'rgba(0,123,167,0.92)',
   error: '#FF6B6B',
-  success: '#007BA7',
+  success: '#10B981',
+  warning: '#F59E0B',
+  purple: '#8B5CF6',
+  cardBg: 'rgba(255,255,255,0.05)',
 };
 
-// Helper Component: StyledButton
-const StyledButton = ({ title, onPress, color = COLORS.teal, iconName, disabled = false }) => (
-  <TouchableOpacity 
-    style={[
-      style.styledButton, 
-      { backgroundColor: disabled ? COLORS.textGray : color }
-    ]} 
-    onPress={onPress}
-    disabled={disabled}
-  >
-    {iconName && <Ionicons name={iconName} size={18} color={COLORS.white} style={{ marginRight: 8 }} />}
-    <Text style={style.styledButtonText}>{title}</Text>
-  </TouchableOpacity>
-);
+// Helper Component: Enhanced StyledButton with animation
+const StyledButton = ({ title, onPress, color = COLORS.teal, iconName, disabled = false, size = 'medium' }) => {
+  const [scaleAnim] = useState(new Animated.Value(1));
 
-// Helper Component: StatCard
-const StatCard = ({ icon, number, label, detail }) => (
-  <LinearGradient colors={['#1c2e4f', COLORS.darkBlue]} style={style.card}>
-    <Ionicons name={icon} size={30} color={COLORS.highlight} />
-    <Text style={style.cardNumber}>{number}</Text>
-    <Text style={style.cardLabel}>{label}</Text>
-    {detail && <Text style={style.cardDetail}>{detail}</Text>}
-  </LinearGradient>
-);
+  const handlePressIn = () => {
+    Animated.spring(scaleAnim, { toValue: 0.95, useNativeDriver: true }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true }).start();
+  };
+
+  const buttonSize = size === 'small' ? style.styledButtonSmall : style.styledButton;
+  const textSize = size === 'small' ? style.styledButtonTextSmall : style.styledButtonText;
+
+  return (
+    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+      <TouchableOpacity 
+        style={[
+          buttonSize, 
+          { backgroundColor: disabled ? COLORS.textGray : color }
+        ]} 
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={disabled}
+        activeOpacity={0.8}
+      >
+        {iconName && <Ionicons name={iconName} size={size === 'small' ? 16 : 18} color={COLORS.white} style={{ marginRight: 6 }} />}
+        <Text style={textSize}>{title}</Text>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
+// Enhanced StatCard with gradient and animation
+const StatCard = ({ icon, number, label, detail, color = COLORS.teal }) => {
+  const [fadeAnim] = useState(new Animated.Value(0));
+
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 600,
+      useNativeDriver: true,
+    }).start();
+  }, []);
+
+  return (
+    <Animated.View style={{ opacity: fadeAnim }}>
+      <LinearGradient colors={[color + '20', COLORS.cardBg]} style={style.card}>
+        <View style={style.cardIconContainer}>
+          <Ionicons name={icon} size={32} color={color} />
+        </View>
+        <Text style={style.cardNumber}>{number}</Text>
+        <Text style={style.cardLabel}>{label}</Text>
+        {detail && <Text style={style.cardDetail}>{detail}</Text>}
+      </LinearGradient>
+    </Animated.View>
+  );
+};
 
 export default function AdminDashboard() {
   // --- STATE MANAGEMENT ---
@@ -411,9 +451,15 @@ export default function AdminDashboard() {
         return;
       }
 
+      if (!formData.society || !formData.society.trim()) {
+        Alert.alert("Error", "Society name is required.");
+        return;
+      }
+
       await addDoc(collection(db, "elections"), {
         name: formData.name,
         description: formData.description || "",
+        society: formData.society.trim(),
         startDate: Timestamp.fromDate(formData.startDate), 
         endDate: Timestamp.fromDate(formData.endDate),  
         type: formData.type || "general",
@@ -429,49 +475,43 @@ export default function AdminDashboard() {
   };
 
   const startElection = async (election) => {
+    // 1. Check if dates are valid
     const now = new Date();
     const endDate = election.endDate?.toDate ? election.endDate.toDate() : (election.endDate instanceof Date ? election.endDate : null);
 
     if (endDate && endDate < now) {
-      Alert.alert(
-        "Election Date Expired", 
-        `The end date for "${election.name}" is in the past. Please update the dates before starting.`,
-        [
-          { text: "Cancel" },
-          { text: "Update Dates", onPress: () => openModal("updateDates", election) }
-        ]
-      );
+      Alert.alert("Error", "Election end date is in the past. Please update dates.");
       return;
     }
 
     Alert.alert(
-      "Start Election & Reset Votes",
-      `This will:\n• Start "${election.name}"\n• Reset ALL candidate vote counts to 0\n\nContinue?`,
+      "Start Election",
+      `Starting "${election.name}" will RESET all candidate vote counts to 0.\n\nAre you sure?`,
       [
         { text: "Cancel", style: "cancel" },
         { 
-          text: "Start Election", 
+          text: "Start & Reset", 
           onPress: async () => {
             try {
               setLoading(true);
 
-              // Reset vote counts for ALL candidates
+              // ✅ LOGIC FIX: Reset votes ONLY here (When starting)
               const candidatesSnap = await getDocs(collection(db, "candidates"));
               const resetPromises = candidatesSnap.docs.map(candidateDoc => 
                 updateDoc(candidateDoc.ref, { voteCount: 0 })
               );
               await Promise.all(resetPromises);
 
-              // Start the election
+              // Set election to Active
               await updateDoc(doc(db, "elections", election.id), { 
                 status: "active",
                 startedAt: Timestamp.now()
               });
 
-              Alert.alert("Success", `Election "${election.name}" started!\n\nAll candidate vote counts reset to 0.`);
+              Alert.alert("Success", "Election started! All vote counts reset to 0.");
             } catch (err) {
-              console.error("Start election error:", err);
-              Alert.alert("Error", "Failed to start election: " + err.message);
+              console.error(err);
+              Alert.alert("Error", "Failed to start: " + err.message);
             } finally {
               setLoading(false);
             }
@@ -481,27 +521,44 @@ export default function AdminDashboard() {
     );
   };
   
-  const endElection = async (electionId) => {
+  // --- MAIN FUNCTION: Button Action ---
+const endElection = async (electionId) => {
     Alert.alert(
       "End Election",
-      "This will freeze all vote counts. Results can be calculated after ending.",
+      "Stop voting and calculate results?",
       [
-        { text: "Cancel" },
+        { text: "Cancel", style: "cancel" },
         { 
-          text: "End Election", 
+          text: "End & Calculate", 
           onPress: async () => {
-            await updateDoc(doc(db, "elections", electionId), { 
-              status: "ended", 
-              endReason: "Manually ended by admin",
-              endedAt: Timestamp.now()
-            });
-            Alert.alert("Success", "Election ended. Vote counts are now frozen.");
+            try {
+                setLoading(true);
+                
+                // 1. Run Calculation Logic FIRST
+                const success = await calculateResults(electionId);
+                
+                // 2. Only if calculation runs (even with 0 votes), close the election
+                if (success) {
+                    await updateDoc(doc(db, "elections", electionId), { 
+                        status: "ended", 
+                        endReason: "Manually ended by admin",
+                        endedAt: Timestamp.now()
+                    });
+                    Alert.alert("Success", "Election ended and results calculated!");
+                } else {
+                    Alert.alert("Error", "Calculation crashed. Election NOT ended.");
+                }
+            } catch (error) {
+                console.error(error);
+                Alert.alert("Error", "Failed to update election status.");
+            } finally {
+                setLoading(false);
+            }
           }
         }
       ]
     );
-  };
-
+};
   const updateElectionDates = async () => {
     if (!formData.startDate || !formData.endDate || formData.startDate >= formData.endDate) {
       Alert.alert("Error", "Start date must be before end date.");
@@ -510,12 +567,19 @@ export default function AdminDashboard() {
     
     const newStatus = formData.endDate < new Date() ? 'ended' : 'pending';
 
-    await updateDoc(doc(db, "elections", selectedItem.id), {
+    const updateData = {
       startDate: Timestamp.fromDate(formData.startDate),
       endDate: Timestamp.fromDate(formData.endDate),
       status: newStatus
-    });
-    Alert.alert("Success", "Election dates updated!");
+    };
+
+    // Add society if provided
+    if (formData.society && formData.society.trim()) {
+      updateData.society = formData.society.trim();
+    }
+
+    await updateDoc(doc(db, "elections", selectedItem.id), updateData);
+    Alert.alert("Success", "Election updated!");
     closeModal();
   };
 
@@ -548,8 +612,7 @@ export default function AdminDashboard() {
         presentations: [],
         approvedAt: Timestamp.now(), 
         fullName: app.fullName,
-        regNo: app.regNo,
-        voteCount: 0, // ✅ Initialize vote count
+        voteCount: 0,
       });
 
       await deleteDoc(doc(db, "candidateApplications", app.id));
@@ -591,63 +654,109 @@ export default function AdminDashboard() {
     );
   };
 
-  // --- 4. VOTING / RESULTS ---
-  const calculateResults = async (electionId) => {
-    setLoading(true);
+   // --- 4. VOTING / RESULTS ---
+const calculateResults = async (electionId) => {
     try {
-      // Get candidates and their CURRENT vote counts (frozen at election end)
-      const candidatesSnap = await getDocs(collection(db, "candidates"));
-      const candidatesData = candidatesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-      // Group by position
-      const resultsByPosition = {};
-      
-      candidatesData.forEach(candidate => {
-        const position = candidate.position;
-        if (!resultsByPosition[position]) {
-          resultsByPosition[position] = [];
-        }
-        resultsByPosition[position].push({
-          candidateId: candidate.userId,
-          voteCount: candidate.voteCount || 0,
-          candidateName: candidate.fullName,
-          regNo: candidate.regNo
+        console.log(`🔎 STARTING CALCULATION for: ${electionId}`);
+        
+        // 1. Get Candidates
+        const candidatesSnap = await getDocs(collection(db, "candidates"));
+        const candidatesMap = {};
+        candidatesSnap.forEach(doc => {
+            candidatesMap[doc.id] = { id: doc.id, ...doc.data() };
+            if (doc.data().userId) {
+                candidatesMap[doc.data().userId] = { id: doc.id, ...doc.data() };
+            }
         });
-      });
 
-      // Find winner for each position
-      const resultsData = {};
-      for (const position in resultsByPosition) {
-        const positionCandidates = resultsByPosition[position];
-        
-        // Sort by vote count descending
-        positionCandidates.sort((a, b) => b.voteCount - a.voteCount);
-        
-        const winner = positionCandidates[0];
-        const winnerUser = findUserById(winner.candidateId);
-        
-        resultsData[position] = { 
-          winnerId: winner.candidateId, 
-          winnerName: winnerUser.username || winner.candidateName || 'N/A',
-          votes: winner.voteCount, 
-          allCandidates: positionCandidates // ✅ Store all candidate results
-        };
-      }
+        // 2. Get Votes
+        const votesQuery = query(collection(db, "votes"), where("electionId", "==", electionId));
+        const votesSnap = await getDocs(votesQuery);
 
-      await setDoc(doc(db, "results", electionId), { 
-        electionId,
-        results: resultsData, 
-        calculatedAt: Timestamp.now() 
-      });
-      
-      Alert.alert("Success", "Results calculated from frozen vote counts!\n\nVote counts at election end have been recorded.");
+        if (votesSnap.empty) {
+            console.log("⚠️ Zero votes found. Proceeding with 0 results.");
+        } else {
+            console.log(`📦 Found ${votesSnap.size} ballots.`);
+        }
+
+        const realVoteCounts = {};
+
+        votesSnap.forEach((doc) => {
+            const data = doc.data();
+            // Nested Map Strategy
+            if (data.votes && typeof data.votes === 'object') {
+                Object.values(data.votes).forEach(candidateId => {
+                    if (candidateId && typeof candidateId === 'string') {
+                        realVoteCounts[candidateId.trim()] = (realVoteCounts[candidateId.trim()] || 0) + 1;
+                    }
+                });
+            } 
+            // Flat Structure Strategy
+            else if (data.candidateId) {
+                 realVoteCounts[data.candidateId.trim()] = (realVoteCounts[data.candidateId.trim()] || 0) + 1;
+            }
+        });
+
+        // 3. Group & Format Results
+        const finalResults = {};
+        const uniqueCandidates = Object.values(candidatesMap).reduce((acc, current) => {
+            const x = acc.find(item => item.id === current.id);
+            if (!x) return acc.concat([current]);
+            return acc;
+        }, []);
+
+        const positions = [...new Set(uniqueCandidates.map(c => c.position || "General"))];
+
+        positions.forEach(position => {
+            // A. Calculate Scores using Full Data (Internal use only)
+            const calculatedCandidates = uniqueCandidates
+                .filter(c => (c.position || "General") === position)
+                .map(c => ({
+                    id: c.id,
+                    // We keep Name here just to determine the Winner's Name string
+                    name: c.name || c.fullName || "Unknown", 
+                    voteCount: realVoteCounts[c.id] || realVoteCounts[c.userId] || 0
+                }));
+
+            // B. Sort
+            calculatedCandidates.sort((a, b) => b.voteCount - a.voteCount);
+
+            // C. Determine Winner
+            const winner = calculatedCandidates[0];
+            const hasVotes = winner && winner.voteCount > 0;
+
+            // D. Create "Slim" Array for Database (ONLY ID & Count)
+            const slimCandidates = calculatedCandidates.map(c => ({
+                candidateId: c.id,
+                voteCount: c.voteCount
+            }));
+
+            finalResults[position] = {
+                // We still save the Winner's Name at the top level for easy display
+                winnerId: hasVotes ? winner.id : null,
+                winnerName: hasVotes ? winner.name : "No Votes Cast",
+                votes: hasVotes ? winner.voteCount : 0,
+                // This array is now very small/clean
+                allCandidates: slimCandidates 
+            };
+        });
+
+        // 4. Save
+        await setDoc(doc(db, "results", electionId), {
+            electionId: electionId,
+            results: finalResults,
+            calculatedAt: Timestamp.now()
+        });
+
+        console.log("✅ Results Saved (Lightweight Mode).");
+        return true; 
+
     } catch (err) {
-      console.error("Results calculation error:", err);
-      Alert.alert("Error", "Failed to calculate results: " + err.message);
-    } finally {
-      setLoading(false);
+        console.error("Calculation Error:", err);
+        Alert.alert("Calculation Error", err.message);
+        return false; 
     }
-  };
+};
   
   const announceResults = async (electionId) => {
     try {
@@ -692,122 +801,128 @@ export default function AdminDashboard() {
       } },
     ]);
   };
-
-  // --- 5. COMMUNICATIONS ---
+// --- 5. ANNOUNCEMENTS (Add this section) ---
   const createAnnouncement = async () => {
     try {
+      if (!formData.title || !formData.message) {
+        Alert.alert("Error", "Title and Message are required");
+        return;
+      }
+
       await addDoc(collection(db, "announcements"), {
         title: formData.title,
         message: formData.message,
         createdAt: Timestamp.now(),
       });
-      Alert.alert("Announcement Sent!");
+
+      Alert.alert("Success", "Announcement created!");
       closeModal();
-    } catch (err) { 
-      Alert.alert("Error", err.message); 
+    } catch (err) {
+      console.error("Create announcement error:", err);
+      Alert.alert("Error", "Failed to create announcement: " + err.message);
     }
   };
-  
+
   const updateAnnouncement = async () => {
     try {
-      await updateDoc(doc(db, "announcements", selectedItem.id), {
-        title: formData.title,
-        message: formData.message,
-      });
-      Alert.alert("Success", "Announcement updated!");
-      closeModal();
-    } catch (err) { 
-      Alert.alert("Error", err.message); 
+        if (!selectedItem?.id) return;
+        
+        await updateDoc(doc(db, "announcements", selectedItem.id), {
+            title: formData.title,
+            message: formData.message
+        });
+        
+        Alert.alert("Success", "Announcement updated!");
+        closeModal();
+    } catch (err) {
+        Alert.alert("Error", err.message);
     }
   };
-  
-  const deleteAnnouncement = async (announcementId) => {
+
+  const deleteAnnouncement = async (id) => {
     Alert.alert("Confirm", "Delete announcement?", [
       { text: "Cancel" },
       { text: "Delete", onPress: async () => {
-        await deleteDoc(doc(db, "announcements", announcementId));
-        Alert.alert("Success", "Announcement deleted.");
-        loadData();
-      } },
+        await deleteDoc(doc(db, "announcements", id));
+      }}
     ]);
   };
-
-  // --- 6. REPORTS (PROFESSIONAL CSV GENERATION) ---
+  // --- 6. ENHANCED REPORTS (FIXED UTF8 ENCODING) ---
   const generateReport = async (type) => {
-    setLoading(true);
-    try {
-      let reportData = [];
-      let filename = "";
+        setLoading(true);
+        try {
+            let reportData = [];
+            let filename = `report_${type}_${new Date().getTime()}.csv`;
 
-      if (type === "users") {
-        filename = "users_report";
-        reportData = users.map(u => ({
-          UID: u.id,
-          Username: u.username,
-          Email: u.email,
-          Role: u.role,
-          Active: u.active ? 'Yes' : 'No',
-          RegNo: u.regNo || 'N/A',
-          Department: u.department || 'N/A',
-          CreatedAt: u.createdAt?.toDate ? u.createdAt.toDate().toLocaleString() : 'N/A',
-        }));
-      } else if (type === "votes") {
-        filename = "votes_report";
-        reportData = votes.flatMap(vote => {
-          const election = elections.find(e => e.id === vote.electionId);
-          const voter = findUserById(vote.voterId);
-          
-          const votesData = vote.votes || {};
-          return Object.entries(votesData).map(([position, candidateUid]) => {
-            const candidateUser = findUserById(candidateUid);
-            return {
-              Election_Name: election?.name || vote.electionId,
-              Position: position,
-              Candidate_UID: candidateUid,
-              Candidate_Name: candidateUser.username || 'N/A',
-              Voter_UID: vote.voterId,
-              Voter_Username: voter.username || 'N/A',
-              Timestamp: vote.timestamp?.toDate ? vote.timestamp.toDate().toLocaleString() : 'N/A',
-            };
-          });
-        });
-      } else if (type === "candidates") {
-        filename = "candidates_report";
-        reportData = candidates.map(c => {
-          const user = findUserById(c.userId);
-          return {
-            Candidate_ID: c.id,
-            Username: user.username || 'N/A',
-            Full_Name: c.fullName || 'N/A',
-            Reg_No: c.regNo || 'N/A',
-            Position: c.position,
-            Vote_Count: c.voteCount || 0,
-            Approved_At: c.approvedAt?.toDate ? c.approvedAt.toDate().toLocaleString() : 'N/A',
-          };
-        });
-      } else {
-        return Alert.alert("Error", "Invalid report type.");
-      }
+            // 1. Prepare Data
+            if (type === "users") {
+                reportData = users.map(u => ({
+                  ID: u.id, 
+                  Username: u.username, 
+                  Email: u.email, 
+                  Role: u.role, 
+                  Active: u.active ? 'Yes' : 'No', 
+                  RegNo: u.regNo || ''
+                }));
+            } else if (type === "candidates") {
+                reportData = candidates.map(c => ({
+                    Name: c.fullName, 
+                    Position: c.position, 
+                    Votes: c.voteCount
+                }));
+            } else if (type === "votes") {
+                reportData = votes.map(v => ({
+                    ElectionID: v.electionId, 
+                    VoterID: v.voterId, 
+                    Time: v.timestamp?.toDate().toString()
+                }));
+            } else if (type === "results") {
+                reportData = results.flatMap(r => {
+                    if (!r.results) return [];
+                    return Object.entries(r.results).map(([pos, data]) => ({
+                        Election: r.electionId,
+                        Position: pos,
+                        Winner: data.winnerName,
+                        Votes: data.votes,
+                        CalculatedAt: r.calculatedAt?.toDate().toString()
+                    }));
+                });
+            }
 
-      const csv = Papa.unparse(reportData);
-      
-      Alert.alert(
-        "Report Generated", 
-        `${filename.replace('_', ' ')} report with ${reportData.length} rows is ready.\n\nCSV preview in console.`,
-        [{ text: "OK" }]
-      );
-      
-      console.log(`--- ${filename.toUpperCase().replace('_', ' ')} CSV Report ---`);
-      console.log(csv);
-      
-    } catch (err) {
-      console.error("Report error:", err);
-      Alert.alert("Error", "Failed to generate report: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+            if (reportData.length === 0) {
+                Alert.alert("No Data", "Nothing to export.");
+                setLoading(false);
+                return;
+            }
 
+            // 3. Convert to CSV
+            const csv = Papa.unparse(reportData);
+            
+            // 4. Save File
+            // ✅ FIX 2: Use 'utf8' string directly. 
+            // Note: If you still get a deprecated error, ensure you are using 'expo-file-system/legacy' in imports
+            const fileUri = FileSystem.documentDirectory + filename;
+            await FileSystem.writeAsStringAsync(fileUri, csv, {
+                encoding: 'utf8' 
+            });
+
+            // 5. Share File
+            if (await Sharing.isAvailableAsync()) {
+                await Sharing.shareAsync(fileUri, { 
+                    mimeType: 'text/csv', 
+                    dialogTitle: 'Export Report' 
+                });
+            } else {
+                Alert.alert("Saved", `Report saved to: ${fileUri}`);
+            }
+
+        } catch (err) {
+            console.error("Report error:", err);
+            Alert.alert("Error", "Failed to generate report. " + err.message);
+        } finally {
+            setLoading(false);
+        }
+    };
   // --- RENDER FUNCTIONS ---
   const renderTabContent = () => {
     const containerStyle = activeTab === "Dashboard" ? style.dashboardContainer : style.section;
@@ -815,37 +930,65 @@ export default function AdminDashboard() {
     switch (activeTab) {
       case "Dashboard":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>E-Voting System Overview 📊</Text>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>📊 E-Voting System Overview</Text>
             <View style={style.grid}>
               {loading ? <ActivityIndicator size="large" color={COLORS.highlight} /> : (
                 <>
-                  <StatCard icon="people" number={stats.totalUsers} label="Total Users" />
-                  <StatCard icon="checkbox" number={stats.pendingApplications} label="Pending Apps" detail={`${stats.pendingApplications} waiting`} />
-                  <StatCard icon="trophy" number={stats.totalCandidates} label="Candidates" />
-                  <StatCard icon="calendar" number={stats.activeElections} label="Active Elections" />
+                  <StatCard icon="people" number={stats.totalUsers} label="Total Users" color={COLORS.teal} />
+                  <StatCard icon="checkbox" number={stats.pendingApplications} label="Pending Apps" detail={`${stats.pendingApplications} waiting`} color={COLORS.warning} />
+                  <StatCard icon="trophy" number={stats.totalCandidates} label="Candidates" color={COLORS.purple} />
+                  <StatCard icon="calendar" number={stats.activeElections} label="Active Elections" color={COLORS.success} />
                 </>
               )}
             </View>
-            <Text style={style.subTitle}>Recent Announcements</Text>
-            <FlatList
-              data={announcements.slice(0, 3)}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => (
-                <View style={[style.listItem, { backgroundColor: COLORS.lightBlue + '10' }]}>
-                  <Ionicons name="megaphone" size={18} color={COLORS.highlight} style={{ marginRight: 10 }} />
-                  <Text style={style.listItemTextBold}>{item.title}</Text>
-                  <Text style={style.listItemText}> - {item.message.substring(0, 30)}...</Text>
+            
+            <View style={style.quickActionsContainer}>
+              <Text style={style.subTitle}>⚡ Quick Actions</Text>
+              <View style={style.quickActionsGrid}>
+                <TouchableOpacity style={style.quickActionCard} onPress={() => setActiveTab("Users")}>
+                  <Ionicons name="person-add" size={28} color={COLORS.teal} />
+                  <Text style={style.quickActionText}>Add User</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={style.quickActionCard} onPress={() => setActiveTab("Elections")}>
+                  <Ionicons name="add-circle" size={28} color={COLORS.success} />
+                  <Text style={style.quickActionText}>New Election</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={style.quickActionCard} onPress={() => setActiveTab("Announcements")}>
+                  <Ionicons name="megaphone" size={28} color={COLORS.highlight} />
+                  <Text style={style.quickActionText}>Announce</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={style.quickActionCard} onPress={() => setActiveTab("Reports")}>
+                  <Ionicons name="document-text" size={28} color={COLORS.purple} />
+                  <Text style={style.quickActionText}>Reports</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <Text style={style.subTitle}>📣 Recent Announcements</Text>
+            {announcements.length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="megaphone-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No announcements yet</Text>
+              </View>
+            ) : (
+              announcements.slice(0, 3).map(item => (
+                <View key={item.id} style={[style.listItem, { backgroundColor: COLORS.lightBlue + '15', marginBottom: 10 }]}>
+                  <Ionicons name="megaphone" size={20} color={COLORS.highlight} style={{ marginRight: 10 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={style.listItemTextBold}>{item.title}</Text>
+                    <Text style={style.listItemText}>{item.message.substring(0, 60)}...</Text>
+                  </View>
                 </View>
-              )}
-              scrollEnabled={false}
-            />
-          </View>
+              ))
+            )}
+          </ScrollView>
         );
+      
       case "Users":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>User Management 👤</Text>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>👤 User Management</Text>
             <View style={style.actionGroup}>
               <StyledButton 
                 title="Create User" 
@@ -853,227 +996,486 @@ export default function AdminDashboard() {
                 iconName="person-add" 
               />
               <StyledButton 
-                title={importing ? "Importing..." : "Bulk Import (CSV)"} 
+                title={importing ? "Importing..." : "Bulk Import"} 
                 onPress={bulkImportUsers} 
                 iconName="cloud-upload" 
-                color={COLORS.teal} 
+                color={COLORS.purple} 
                 disabled={importing}
               />
             </View>
-            <FlatList
-              data={users}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => (
-                <View style={style.listItem}>
-                  <Text style={style.listItemTextBold}>{item.username}</Text>
-                  <Text style={style.listItemText}>({item.role})</Text>
-                  <View style={style.rowActions}>
-                    <Text style={style.listItemText}>Active:</Text>
-                    <Switch
-                      trackColor={{ false: COLORS.textGray, true: COLORS.teal }}
-                      thumbColor={COLORS.white}
-                      ios_backgroundColor={COLORS.textGray}
-                      value={item.active}
-                      onValueChange={(val) => toggleUserActive(item.id, val)}
-                    />
-                    <TouchableOpacity onPress={() => openModal("updateRole", item)} style={style.actionIcon}>
-                      <Ionicons name="create" size={20} color={COLORS.teal} />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => deleteUser(item.id)} style={style.actionIcon}>
-                      <Ionicons name="trash" size={20} color={COLORS.error} />
-                    </TouchableOpacity>
+            {users.length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="people-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No users found</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={users}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => (
+                  <View style={style.listItem}>
+                    <View style={style.userAvatar}>
+                      <Text style={style.userAvatarText}>{item.username.charAt(0).toUpperCase()}</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={style.listItemTextBold}>{item.username}</Text>
+                      <Text style={style.listItemText}>
+                        <Ionicons name="mail" size={12} /> {item.email}
+                      </Text>
+                      <View style={[style.badge, style[`badge${item.role.charAt(0).toUpperCase() + item.role.slice(1)}`]]}>
+                        <Text style={style.badgeText}>{item.role.toUpperCase()}</Text>
+                      </View>
+                    </View>
+                    <View style={style.rowActions}>
+                      <View style={{ alignItems: 'center', marginRight: 10 }}>
+                        <Text style={[style.listItemTextSmall, { marginBottom: 2 }]}>Active</Text>
+                        <Switch
+                          trackColor={{ false: COLORS.textGray, true: COLORS.success }}
+                          thumbColor={COLORS.white}
+                          ios_backgroundColor={COLORS.textGray}
+                          value={item.active}
+                          onValueChange={(val) => toggleUserActive(item.id, val)}
+                        />
+                      </View>
+                      <TouchableOpacity onPress={() => openModal("updateRole", item)} style={style.actionIcon}>
+                        <Ionicons name="create" size={22} color={COLORS.teal} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => deleteUser(item.id)} style={style.actionIcon}>
+                        <Ionicons name="trash" size={22} color={COLORS.error} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </View>
-              )}
-            />
-          </View>
+                )}
+                scrollEnabled={false}
+              />
+            )}
+          </ScrollView>
         );
+      
       case "Candidates":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Candidate Management 🏆</Text>
-            <Text style={style.subTitle}>Pending Applications ({candidateApplications.length})</Text>
-            <FlatList
-              data={candidateApplications}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => {
-                const user = findUserByApplicationId(item.id);
-                const userName = user?.username || item.fullName || 'Unknown User';
-                
-                return (
-                  <View style={style.listItem}>
-                    <Text style={style.listItemTextBold}>{userName}</Text>
-                    <Text style={style.listItemText}>Position: {item.position}</Text>
-                    <View style={style.rowActions}>
-                      <TouchableOpacity onPress={() => viewApplicationDetails(item)} style={style.actionIcon}>
-                        <Ionicons name="eye" size={20} color={COLORS.teal} />
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => approveApplication(item)} style={style.actionIcon}>
-                        <Ionicons name="checkmark-circle" size={20} color={COLORS.success} />
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => rejectApplication(item.id)} style={style.actionIcon}>
-                        <Ionicons name="close-circle" size={20} color={COLORS.error} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                );
-              }}
-            />
-            <Text style={style.subTitle}>Approved Candidates ({candidates.length})</Text>
-            <FlatList
-              data={candidates}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => {
-                const user = findUserByCandidateId(item.id); 
-                return (
-                  <View style={style.listItem}>
-                    <Text style={style.listItemTextBold}>{user.username || 'Unknown User'}</Text>
-                    <Text style={style.listItemText}>Position: {item.position}</Text>
-                    <Text style={style.listItemText}>Votes: {item.voteCount || 0}</Text>
-                    <View style={style.rowActions}>
-                      <TouchableOpacity onPress={() => viewCandidateProfile(item)} style={style.actionIcon}>
-                        <Ionicons name="information-circle" size={20} color={COLORS.highlight} />
-                      </TouchableOpacity>
-                      <TouchableOpacity onPress={() => deleteCandidate(item.id)} style={style.actionIcon}>
-                        <Ionicons name="trash" size={20} color={COLORS.error} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                );
-              }}
-            />
-          </View>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>🏆 Candidate Management</Text>
+            
+            <View style={style.candidateSection}>
+              <View style={style.sectionHeader}>
+                <Text style={style.subTitle}>⏳ Pending Applications</Text>
+                <View style={style.countBadge}>
+                  <Text style={style.countBadgeText}>{candidateApplications.length}</Text>
+                </View>
+              </View>
+              
+              {candidateApplications.length === 0 ? (
+                <View style={style.emptyState}>
+                  <Ionicons name="checkbox-outline" size={48} color={COLORS.textGray} />
+                  <Text style={style.emptyStateText}>No pending applications</Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={candidateApplications}
+                  keyExtractor={item => item.id}
+                  renderItem={({ item }) => {
+                    const user = findUserByApplicationId(item.id);
+                    const userName = user?.username || item.fullName || 'Unknown User';
+                    
+                    return (
+                      <View style={[style.listItem, { borderLeftColor: COLORS.warning, borderLeftWidth: 4 }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={style.listItemTextBold}>{userName}</Text>
+                          <Text style={style.listItemText}>
+                            <Ionicons name="briefcase" size={12} /> Position: {item.position}
+                          </Text>
+                          <Text style={style.listItemText}>
+                            <Ionicons name="card" size={12} /> Reg: {item.regNo || 'N/A'}
+                          </Text>
+                        </View>
+                        <View style={style.rowActions}>
+                          <TouchableOpacity onPress={() => viewApplicationDetails(item)} style={[style.actionButton, { backgroundColor: COLORS.highlight + '20' }]}>
+                            <Ionicons name="eye" size={18} color={COLORS.highlight} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => approveApplication(item)} style={[style.actionButton, { backgroundColor: COLORS.success + '20' }]}>
+                            <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => rejectApplication(item.id)} style={[style.actionButton, { backgroundColor: COLORS.error + '20' }]}>
+                            <Ionicons name="close-circle" size={18} color={COLORS.error} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  }}
+                  scrollEnabled={false}
+                />
+              )}
+            </View>
+
+            <View style={style.candidateSection}>
+              <View style={style.sectionHeader}>
+                <Text style={style.subTitle}>✅ Approved Candidates</Text>
+                <View style={[style.countBadge, { backgroundColor: COLORS.success + '20' }]}>
+                  <Text style={[style.countBadgeText, { color: COLORS.success }]}>{candidates.length}</Text>
+                </View>
+              </View>
+              
+              {candidates.length === 0 ? (
+                <View style={style.emptyState}>
+                  <Ionicons name="trophy-outline" size={48} color={COLORS.textGray} />
+                  <Text style={style.emptyStateText}>No approved candidates</Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={candidates}
+                  keyExtractor={item => item.id}
+                  renderItem={({ item }) => {
+                    const user = findUserByCandidateId(item.id);
+                    return (
+                      <View style={[style.listItem, { borderLeftColor: COLORS.success, borderLeftWidth: 4 }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={style.listItemTextBold}>{user.username || 'Unknown User'}</Text>
+                          <Text style={style.listItemText}>
+                            <Ionicons name="briefcase" size={12} /> {item.position}
+                          </Text>
+                          <View style={style.voteCountContainer}>
+                            <Ionicons name="thumbs-up" size={14} color={COLORS.success} />
+                            <Text style={style.voteCountText}>{item.voteCount || 0} votes</Text>
+                          </View>
+                        </View>
+                        <View style={style.rowActions}>
+                          <TouchableOpacity onPress={() => viewCandidateProfile(item)} style={[style.actionButton, { backgroundColor: COLORS.highlight + '20' }]}>
+                            <Ionicons name="information-circle" size={18} color={COLORS.highlight} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => deleteCandidate(item.id)} style={[style.actionButton, { backgroundColor: COLORS.error + '20' }]}>
+                            <Ionicons name="trash" size={18} color={COLORS.error} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  }}
+                  scrollEnabled={false}
+                />
+              )}
+            </View>
+          </ScrollView>
         );
+      
       case "Elections":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Election Management 🗳️</Text>
-            <StyledButton title="Create Election" onPress={() => openModal("createElection")} iconName="add-circle" />
-            <FlatList
-              data={elections}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => (
-                <View style={style.listItem}>
-                  <Text style={style.listItemTextBold}>{item.name}</Text>
-                  <Text style={[style.listItemStatus, item.status === 'active' ? style.statusActive : item.status === 'ended' ? style.statusEnded : style.statusPending]}>
-                    {item.status.toUpperCase()}
-                  </Text>
-                  <View style={style.rowActions}>
-                    <StyledButton title="Start" onPress={() => startElection(item)} iconName="play" color={COLORS.success} disabled={item.status === "active"} />
-                    <StyledButton title="End" onPress={() => endElection(item.id)} iconName="stop" color={COLORS.error} disabled={item.status !== "active"} />
-                    <TouchableOpacity onPress={() => openModal("updateDates", item)} style={style.actionIcon}>
-                      <Ionicons name="calendar" size={20} color={COLORS.teal} />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => deleteElection(item.id)} style={style.actionIcon}>
-                      <Ionicons name="trash" size={20} color={COLORS.error} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            />
-          </View>
-        );
-      case "Voting":
-        return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Voting Control & Statistics 🔒</Text>
-            <Text style={style.subTitle}>Total Votes Recorded: {votes.length}</Text>
-            <FlatList
-              data={elections}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => {
-                const totalVotesForElection = votes.filter(v => v.electionId === item.id).length;
-                return (
-                  <View style={style.listItem}>
-                    <Text style={style.listItemTextBold}>{item.name}</Text>
-                    <Text style={style.listItemText}>Votes: {totalVotesForElection}</Text>
-                    <Text style={[style.listItemStatus, item.status === 'active' ? style.statusActive : style.statusEnded]}>{item.status.toUpperCase()}</Text>
-                  </View>
-                );
-              }}
-            />
-          </View>
-        );
-      case "Results":
-        return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Results Management 🥇</Text>
-            <FlatList
-              data={elections.filter(e => e.status === "ended")}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => {
-                const isCalculated = results.some(r => r.electionId === item.id);
-                return (
-                  <View style={style.listItem}>
-                    <Text style={style.listItemTextBold}>{item.name}</Text>
-                    <Text style={style.listItemText}>{isCalculated ? 'Calculated' : 'Ready'}</Text>
-                    <View style={style.rowActions}>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>🗳️ Election Management</Text>
+            <StyledButton title="Create New Election" onPress={() => openModal("createElection")} iconName="add-circle" />
+            
+            {elections.length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="calendar-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No elections created yet</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={elections}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => (
+                  <View style={[style.electionCard, { borderLeftColor: item.status === 'active' ? COLORS.success : item.status === 'ended' ? COLORS.error : COLORS.warning }]}>
+                    <View style={style.electionHeader}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={style.electionTitle}>{item.name}</Text>
+                        {item.society && (
+                          <View style={style.societyTag}>
+                            <Ionicons name="people" size={12} color={COLORS.purple} />
+                            <Text style={style.societyTagText}>{item.society}</Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={[style.statusBadge, item.status === 'active' ? style.statusActive : item.status === 'ended' ? style.statusEnded : style.statusPending]}>
+                        <Text style={style.statusBadgeText}>{item.status.toUpperCase()}</Text>
+                      </View>
+                    </View>
+                    
+                    <Text style={style.electionDetail}>
+                      <Ionicons name="calendar" size={14} /> 
+                      {item.startDate?.toDate ? item.startDate.toDate().toLocaleDateString() : 'N/A'} - {item.endDate?.toDate ? item.endDate.toDate().toLocaleDateString() : 'N/A'}
+                    </Text>
+                    
+                    {item.description && (
+                      <Text style={style.electionDescription}>{item.description}</Text>
+                    )}
+                    
+                    <View style={style.electionActions}>
                       <StyledButton 
-                        title="Calculate" 
-                        onPress={() => calculateResults(item.id)} 
-                        iconName="calculator" 
-                        color={COLORS.teal} 
-                        disabled={isCalculated} 
+                        title="Start" 
+                        onPress={() => startElection(item)} 
+                        iconName="play" 
+                        color={COLORS.success} 
+                        disabled={item.status === "active"}
+                        size="small"
                       />
                       <StyledButton 
-                        title="Announce" 
-                        onPress={() => announceResults(item.id)} 
-                        iconName="megaphone" 
-                        color={COLORS.highlight} 
-                        disabled={!isCalculated || item.resultsPublished} 
+                        title="End" 
+                        onPress={() => endElection(item.id)} 
+                        iconName="stop" 
+                        color={COLORS.error} 
+                        disabled={item.status !== "active"}
+                        size="small"
                       />
-                      <TouchableOpacity 
-                        onPress={() => deleteResult(item.id)} 
-                        style={style.actionIcon} 
-                        disabled={!isCalculated}
-                      >
-                        <Ionicons 
-                          name="trash" 
-                          size={20} 
-                          color={isCalculated ? COLORS.error : COLORS.textGray} 
-                        />
+                      <TouchableOpacity onPress={() => openModal("updateDates", item)} style={[style.actionButton, { backgroundColor: COLORS.teal + '20' }]}>
+                        <Ionicons name="calendar" size={18} color={COLORS.teal} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => openModal("updateDates", item)} style={[style.actionButton, { backgroundColor: COLORS.highlight + '20' }]}>
+                        <Ionicons name="create" size={18} color={COLORS.highlight} />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => deleteElection(item.id)} style={[style.actionButton, { backgroundColor: COLORS.error + '20' }]}>
+                        <Ionicons name="trash" size={18} color={COLORS.error} />
                       </TouchableOpacity>
                     </View>
                   </View>
-                );
-              }}
-            />
-          </View>
+                )}
+                scrollEnabled={false}
+              />
+            )}
+          </ScrollView>
         );
+      
+      case "Voting":
+        return (
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>🔒 Voting Control & Statistics</Text>
+            
+            <View style={style.statsCard}>
+              <Ionicons name="pie-chart" size={32} color={COLORS.highlight} />
+              <Text style={style.statsCardNumber}>{votes.length}</Text>
+              <Text style={style.statsCardLabel}>Total Votes Recorded</Text>
+              <Text style={style.statsCardSubLabel}>(Each user votes once for all positions)</Text>
+            </View>
+            
+            {elections.length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="bar-chart-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No elections to display voting stats</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={elections}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => {
+                  const totalVotesForElection = votes.filter(v => v.electionId === item.id).length;
+                  return (
+                    <View style={[style.listItem, { borderLeftColor: item.status === 'active' ? COLORS.success : COLORS.textGray }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={style.listItemTextBold}>{item.name}</Text>
+                        <View style={style.voteStatsContainer}>
+                          <Ionicons name="people" size={16} color={COLORS.teal} />
+                          <Text style={style.voteStatsText}>{totalVotesForElection} votes cast</Text>
+                        </View>
+                        <Text style={style.voteSubText}>Each vote covers all positions</Text>
+                      </View>
+                      <View style={[style.statusBadge, item.status === 'active' ? style.statusActive : style.statusEnded]}>
+                        <Text style={style.statusBadgeText}>{item.status.toUpperCase()}</Text>
+                      </View>
+                    </View>
+                  );
+                }}
+                scrollEnabled={false}
+              />
+            )}
+          </ScrollView>
+        );
+      
+      case "Results":
+        return (
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>🥇 Results Management</Text>
+            
+            {elections.filter(e => e.status === "ended").length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="trophy-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No ended elections to calculate results</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={elections.filter(e => e.status === "ended")}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => {
+                  const isCalculated = results.some(r => r.electionId === item.id);
+                  return (
+                    <View style={[style.resultCard, { borderLeftColor: isCalculated ? COLORS.success : COLORS.warning }]}>
+                      <View style={style.resultHeader}>
+                        <Text style={style.resultTitle}>{item.name}</Text>
+                        {isCalculated ? (
+                          <View style={[style.badge, { backgroundColor: COLORS.success + '20' }]}>
+                            <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+                            <Text style={[style.badgeText, { color: COLORS.success, marginLeft: 4 }]}>Calculated</Text>
+                          </View>
+                        ) : (
+                          <View style={[style.badge, { backgroundColor: COLORS.warning + '20' }]}>
+                            <Ionicons name="time" size={14} color={COLORS.warning} />
+                            <Text style={[style.badgeText, { color: COLORS.warning, marginLeft: 4 }]}>Pending</Text>
+                          </View>
+                        )}
+                      </View>
+                      
+                      <View style={style.resultActions}>
+                        <StyledButton 
+                          title="Calculate Results" 
+                          onPress={() => calculateResults(item.id)} 
+                          iconName="calculator" 
+                          color={COLORS.teal} 
+                          disabled={isCalculated}
+                          size="small"
+                        />
+                        <StyledButton 
+                          title="Announce Publicly" 
+                          onPress={() => announceResults(item.id)} 
+                          iconName="megaphone" 
+                          color={COLORS.highlight} 
+                          disabled={!isCalculated || item.resultsPublished}
+                          size="small"
+                        />
+                        <TouchableOpacity 
+                          onPress={() => deleteResult(item.id)} 
+                          style={[style.actionButton, { backgroundColor: isCalculated ? COLORS.error + '20' : COLORS.textGray + '20' }]}
+                          disabled={!isCalculated}
+                        >
+                          <Ionicons 
+                            name="trash" 
+                            size={18} 
+                            color={isCalculated ? COLORS.error : COLORS.textGray} 
+                          />
+                        </TouchableOpacity>
+                      </View>
+                      
+                      {item.resultsPublished && (
+                        <View style={style.publishedIndicator}>
+                          <Ionicons name="globe" size={14} color={COLORS.success} />
+                          <Text style={style.publishedText}>Results Published</Text>
+                        </View>
+                      )}
+                    </View>
+                  );
+                }}
+                scrollEnabled={false}
+              />
+            )}
+          </ScrollView>
+        );
+      
       case "Announcements":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Announcements 📣</Text>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>📣 Announcements</Text>
             <StyledButton title="Create Announcement" onPress={() => openModal("createAnnouncement")} iconName="chatbox-ellipses" />
-            <FlatList
-              data={announcements}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => (
-                <View style={style.listItem}>
-                  <Text style={style.listItemTextBold}>{item.title}</Text>
-                  <Text style={style.listItemText}>({item.message.substring(0, 50)}...)</Text>
-                  <View style={style.rowActions}>
-                    <TouchableOpacity onPress={() => openModal("editAnnouncement", item)} style={style.actionIcon}>
-                      <Ionicons name="create" size={20} color={COLORS.teal} />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => deleteAnnouncement(item.id)} style={style.actionIcon}>
-                      <Ionicons name="trash" size={20} color={COLORS.error} />
-                    </TouchableOpacity>
+            
+            {announcements.length === 0 ? (
+              <View style={style.emptyState}>
+                <Ionicons name="megaphone-outline" size={48} color={COLORS.textGray} />
+                <Text style={style.emptyStateText}>No announcements yet</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={announcements}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => (
+                  <View style={[style.announcementCard]}>
+                    <View style={style.announcementHeader}>
+                      <Ionicons name="megaphone" size={24} color={COLORS.highlight} />
+                      <Text style={style.announcementTitle}>{item.title}</Text>
+                    </View>
+                    <Text style={style.announcementMessage}>{item.message}</Text>
+                    <Text style={style.announcementDate}>
+                      <Ionicons name="time" size={12} /> 
+                      {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleString() : 'N/A'}
+                    </Text>
+                    <View style={style.announcementActions}>
+                      <TouchableOpacity onPress={() => openModal("editAnnouncement", item)} style={[style.actionButton, { backgroundColor: COLORS.teal + '20' }]}>
+                        <Ionicons name="create" size={18} color={COLORS.teal} />
+                        <Text style={[style.actionButtonText, { color: COLORS.teal }]}>Edit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => deleteAnnouncement(item.id)} style={[style.actionButton, { backgroundColor: COLORS.error + '20' }]}>
+                        <Ionicons name="trash" size={18} color={COLORS.error} />
+                        <Text style={[style.actionButtonText, { color: COLORS.error }]}>Delete</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                </View>
-              )}
-            />
-          </View>
+                )}
+                scrollEnabled={false}
+              />
+            )}
+          </ScrollView>
         );
+      
       case "Reports":
         return (
-          <View style={containerStyle}>
-            <Text style={style.sectionTitle}>Data Reports 📈</Text>
-            <StyledButton title="Generate User Report (CSV)" onPress={() => generateReport("users")} iconName="document-text" />
-            <StyledButton title="Generate Vote Report (CSV)" onPress={() => generateReport("votes")} iconName="podium" />
-            <StyledButton title="Generate Candidates Report (CSV)" onPress={() => generateReport("candidates")} iconName="trophy" />
-          </View>
+          <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
+            <Text style={style.sectionTitle}>📈 Data Reports</Text>
+            <Text style={style.reportDescription}>Generate comprehensive CSV reports for analysis and record-keeping. Files will be saved to your device.</Text>
+            
+            <View style={style.reportCard}>
+              <View style={style.reportIconContainer}>
+                <Ionicons name="people" size={32} color={COLORS.teal} />
+              </View>
+              <View style={style.reportContent}>
+                <Text style={style.reportTitle}>User Report</Text>
+                <Text style={style.reportSubtitle}>Export all users with their details</Text>
+              </View>
+              <StyledButton 
+                title="Generate" 
+                onPress={() => generateReport("users")} 
+                iconName="download" 
+                color={COLORS.teal}
+                size="small"
+              />
+            </View>
+
+            <View style={style.reportCard}>
+              <View style={style.reportIconContainer}>
+                <Ionicons name="trophy" size={32} color={COLORS.purple} />
+              </View>
+              <View style={style.reportContent}>
+                <Text style={style.reportTitle}>Candidates Report</Text>
+                <Text style={style.reportSubtitle}>Export all candidates with vote counts</Text>
+              </View>
+              <StyledButton 
+                title="Generate" 
+                onPress={() => generateReport("candidates")} 
+                iconName="download" 
+                color={COLORS.purple}
+                size="small"
+              />
+            </View>
+
+            <View style={style.reportCard}>
+              <View style={style.reportIconContainer}>
+                <Ionicons name="podium" size={32} color={COLORS.success} />
+              </View>
+              <View style={style.reportContent}>
+                <Text style={style.reportTitle}>Votes Report</Text>
+                <Text style={style.reportSubtitle}>Export all votes cast in elections (single vote per user)</Text>
+              </View>
+              <StyledButton 
+                title="Generate" 
+                onPress={() => generateReport("votes")} 
+                iconName="download" 
+                color={COLORS.success}
+                size="small"
+              />
+            </View>
+
+            <View style={style.reportCard}>
+              <View style={style.reportIconContainer}>
+                <Ionicons name="analytics" size={32} color={COLORS.highlight} />
+              </View>
+              <View style={style.reportContent}>
+                <Text style={style.reportTitle}>Election Results</Text>
+                <Text style={style.reportSubtitle}>Export complete election results with winners</Text>
+              </View>
+              <StyledButton 
+                title="Generate" 
+                onPress={() => generateReport("results")} 
+                iconName="download" 
+                color={COLORS.highlight}
+                size="small"
+              />
+            </View>
+          </ScrollView>
         );
+      
       default: 
         return null;
     }
@@ -1088,190 +1490,302 @@ export default function AdminDashboard() {
       case "createUser":
         modalTitle = "Create New User";
         submitAction = createUser;
-        submitButtonTitle = "Create";
+        submitButtonTitle = "Create User";
         break;
       case "updateRole":
-        modalTitle = `Update Role for ${selectedItem?.username || 'User'}`;
+        modalTitle = `Update Role: ${selectedItem?.username || 'User'}`;
         submitAction = updateUserRole;
         submitButtonTitle = "Update Role";
         break;
       case "createElection":
         modalTitle = "Setup New Election";
         submitAction = createElection; 
-        submitButtonTitle = "Create";
+        submitButtonTitle = "Create Election";
         break;
       case "updateDates":
-        modalTitle = `Update Dates for ${selectedItem?.name || 'Election'}`;
+        modalTitle = `Update Dates: ${selectedItem?.name || 'Election'}`;
         submitAction = updateElectionDates;
         submitButtonTitle = "Update Dates";
         break;
       case "createAnnouncement":
         modalTitle = "Send New Announcement";
         submitAction = createAnnouncement;
-        submitButtonTitle = "Send";
+        submitButtonTitle = "Send Announcement";
         break;
       case "editAnnouncement":
-        modalTitle = `Edit Announcement: ${selectedItem?.title || 'N/A'}`;
+        modalTitle = `Edit: ${selectedItem?.title || 'Announcement'}`;
         submitAction = updateAnnouncement;
         submitButtonTitle = "Update";
         break;
       case "viewCandidate":
-        modalTitle = `Candidate Profile: ${selectedItem?.userProfile?.username || 'N/A'}`;
+        modalTitle = `Candidate Profile`;
         break;
       case "viewApplication":
-        modalTitle = `Application Details: ${selectedItem?.userProfile?.username || selectedItem?.fullName || 'Unknown'}`;
+        modalTitle = `Application Details`;
         break;
       default:
         modalTitle = "Action";
     }
 
     return (
-      <Modal visible={modalVisible} animationType="fade" transparent>
+      <Modal visible={modalVisible} animationType="slide" transparent>
         <LinearGradient colors={[COLORS.overlay, COLORS.overlayEnd]} style={style.modalContainer}>
           <View style={style.modalContent}>
-            <Text style={style.modalTitle}>{modalTitle} 📝</Text>
+            <View style={style.modalHeader}>
+              <Text style={style.modalTitle}>{modalTitle}</Text>
+              <TouchableOpacity onPress={closeModal} style={style.modalClose}>
+                <Ionicons name="close-circle" size={28} color={COLORS.textGray} />
+              </TouchableOpacity>
+            </View>
             
-            {(modalType === "createUser" || modalType === "updateRole") && (
-              <>
-                <TextInput 
-                  placeholder="Username" 
-                  value={formData.username} 
-                  onChangeText={(v) => handleFormChange("username", v)} 
-                  style={style.input} 
-                  placeholderTextColor={COLORS.textGray} 
-                />
-                <TextInput 
-                  placeholder="Email" 
-                  value={formData.email} 
-                  onChangeText={(v) => handleFormChange("email", v)} 
-                  style={style.input} 
-                  placeholderTextColor={COLORS.textGray} 
-                  keyboardType="email-address" 
-                />
-                <TextInput 
-                  placeholder="Role (voter/admin/candidate)" 
-                  value={formData.role} 
-                  onChangeText={(v) => handleFormChange("role", v)} 
-                  style={style.input} 
-                  placeholderTextColor={COLORS.textGray} 
-                />
-              </>
-            )}
-
-            {(modalType === "createElection" || modalType === "updateDates") && (
-              <>
-                {modalType === "createElection" && (
-                  <>
+            <ScrollView showsVerticalScrollIndicator={false} style={style.modalBody}>
+              {(modalType === "createUser" || modalType === "updateRole") && (
+                <>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Username *</Text>
                     <TextInput 
-                      placeholder="Name" 
-                      value={formData.name} 
-                      onChangeText={(v) => handleFormChange("name", v)} 
+                      placeholder="Enter username" 
+                      value={formData.username} 
+                      onChangeText={(v) => handleFormChange("username", v)} 
                       style={style.input} 
                       placeholderTextColor={COLORS.textGray} 
                     />
+                  </View>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Email *</Text>
                     <TextInput 
-                      placeholder="Description" 
-                      value={formData.description} 
-                      onChangeText={(v) => handleFormChange("description", v)} 
-                      style={[style.input, { height: 80 }]} 
+                      placeholder="Enter email address" 
+                      value={formData.email} 
+                      onChangeText={(v) => handleFormChange("email", v)} 
+                      style={style.input} 
+                      placeholderTextColor={COLORS.textGray} 
+                      keyboardType="email-address" 
+                      autoCapitalize="none"
+                    />
+                  </View>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Role *</Text>
+                    <TextInput 
+                      placeholder="voter, admin, or candidate" 
+                      value={formData.role} 
+                      onChangeText={(v) => handleFormChange("role", v)} 
+                      style={style.input} 
+                      placeholderTextColor={COLORS.textGray} 
+                      autoCapitalize="none"
+                    />
+                  </View>
+                </>
+              )}
+
+              {(modalType === "createElection" || modalType === "updateDates") && (
+                <>
+                  {modalType === "createElection" && (
+                    <>
+                      <View style={style.inputGroup}>
+                        <Text style={style.inputLabel}>Election Name *</Text>
+                        <TextInput 
+                          placeholder="e.g., Student Union Election 2024" 
+                          value={formData.name} 
+                          onChangeText={(v) => handleFormChange("name", v)} 
+                          style={style.input} 
+                          placeholderTextColor={COLORS.textGray} 
+                        />
+                      </View>
+                      <View style={style.inputGroup}>
+                        <Text style={style.inputLabel}>Description</Text>
+                        <TextInput 
+                          placeholder="Brief description of the election" 
+                          value={formData.description} 
+                          onChangeText={(v) => handleFormChange("description", v)} 
+                          style={[style.input, style.textArea]} 
+                          multiline 
+                          numberOfLines={3}
+                          placeholderTextColor={COLORS.textGray} 
+                        />
+                      </View>
+                      <View style={style.inputGroup}>
+                        <Text style={style.inputLabel}>Positions (comma separated)</Text>
+                        <TextInput 
+                          placeholder={SOCIETY_POSITIONS.join(', ')} 
+                          value={formData.positions} 
+                          onChangeText={(v) => handleFormChange("positions", v)} 
+                          style={style.input} 
+                          placeholderTextColor={COLORS.textGray} 
+                        />
+                        <Text style={style.inputHint}>Leave empty to use default positions</Text>
+                      </View>
+                    </>
+                  )}
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Society *</Text>
+                    <TextInput
+                      placeholder="e.g., Computer Science Society"
+                      value={formData.society}
+                      onChangeText={(v) => handleFormChange("society", v)}
+                      style={style.input}
+                      placeholderTextColor={COLORS.textGray}
+                    />
+                  </View>
+
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Start Date *</Text>
+                    <TouchableOpacity onPress={() => setShowDatePicker({ ...showDatePicker, start: true })} style={style.datePickerButton}>
+                      <Ionicons name="calendar" size={20} color={COLORS.teal} />
+                      <Text style={style.datePickerText}>
+                        {formData.startDate?.toDateString() || "Select start date"}
+                      </Text>
+                    </TouchableOpacity>
+                    {showDatePicker.start && (
+                      <DateTimePicker 
+                        value={formData.startDate instanceof Date ? formData.startDate : new Date()} 
+                        mode="date" 
+                        onChange={(e, d) => { 
+                          setShowDatePicker({ ...showDatePicker, start: false }); 
+                          if(d) handleFormChange("startDate", d); 
+                        }} 
+                      />
+                    )}
+                  </View>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>End Date *</Text>
+                    <TouchableOpacity onPress={() => setShowDatePicker({ ...showDatePicker, end: true })} style={style.datePickerButton}>
+                      <Ionicons name="calendar" size={20} color={COLORS.teal} />
+                      <Text style={style.datePickerText}>
+                        {formData.endDate?.toDateString() || "Select end date"}
+                      </Text>
+                    </TouchableOpacity>
+                    {showDatePicker.end && (
+                      <DateTimePicker 
+                        value={formData.endDate instanceof Date ? formData.endDate : new Date()} 
+                        mode="date" 
+                        onChange={(e, d) => { 
+                          setShowDatePicker({ ...showDatePicker, end: false }); 
+                          if(d) handleFormChange("endDate", d); 
+                        }} 
+                      />
+                    )}
+                  </View>
+                </>
+              )}
+
+              {(modalType === "createAnnouncement" || modalType === "editAnnouncement") && (
+                <>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Title *</Text>
+                    <TextInput 
+                      placeholder="Announcement title" 
+                      value={formData.title} 
+                      onChangeText={(v) => handleFormChange("title", v)} 
+                      style={style.input} 
+                      placeholderTextColor={COLORS.textGray} 
+                    />
+                  </View>
+                  <View style={style.inputGroup}>
+                    <Text style={style.inputLabel}>Message *</Text>
+                    <TextInput 
+                      placeholder="Your message to all users" 
+                      value={formData.message} 
+                      onChangeText={(v) => handleFormChange("message", v)} 
+                      style={[style.input, style.textArea]} 
                       multiline 
+                      numberOfLines={5}
                       placeholderTextColor={COLORS.textGray} 
                     />
-                    <TextInput 
-                      placeholder={`Positions (comma separated, defaults to: ${SOCIETY_POSITIONS.join(', ')})`} 
-                      value={formData.positions} 
-                      onChangeText={(v) => handleFormChange("positions", v)} 
-                      style={style.input} 
-                      placeholderTextColor={COLORS.textGray} 
-                    />
-                  </>
-                )}
-                <View style={style.datePickerRow}>
-                  <TouchableOpacity onPress={() => setShowDatePicker({ ...showDatePicker, start: true })} style={style.datePickerButton}>
-                    <Ionicons name="calendar-outline" size={20} color={COLORS.teal} />
-                    <Text style={style.datePickerText}>Start Date: {formData.startDate?.toDateString() || "Select"}</Text>
-                  </TouchableOpacity>
-                  {showDatePicker.start && (
-                    <DateTimePicker 
-                      value={formData.startDate instanceof Date ? formData.startDate : new Date()} 
-                      mode="date" 
-                      onChange={(e, d) => { 
-                        setShowDatePicker({ ...showDatePicker, start: false }); 
-                        if(d) handleFormChange("startDate", d); 
-                      }} 
-                    />
+                  </View>
+                </>
+              )}
+              
+              {modalType === "viewCandidate" && selectedItem && (
+                <View style={style.profileView}>
+                  <View style={style.profileItem}>
+                    <Ionicons name="person" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Name:</Text>
+                    <Text style={style.profileValue}>{selectedItem.userProfile?.username || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="mail" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Email:</Text>
+                    <Text style={style.profileValue}>{selectedItem.userProfile?.email || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="briefcase" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Position:</Text>
+                    <Text style={style.profileValue}>{selectedItem.position || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="thumbs-up" size={18} color={COLORS.success} />
+                    <Text style={style.profileLabel}>Vote Count:</Text>
+                    <Text style={[style.profileValue, { color: COLORS.success, fontWeight: 'bold' }]}>{selectedItem.voteCount || 0}</Text>
+                  </View>
+                  <View style={style.profileSection}>
+                    <Text style={style.profileSectionTitle}>Description:</Text>
+                    <Text style={style.profileDescription}>{selectedItem.description || 'No description provided.'}</Text>
+                  </View>
+                  {selectedItem.image && (
+                    <View style={style.profileItem}>
+                      <Ionicons name="image" size={18} color={COLORS.teal} />
+                      <Text style={style.profileLabel}>Image:</Text>
+                      <Text style={style.profileValue} numberOfLines={1} ellipsizeMode="middle">{selectedItem.image}</Text>
+                    </View>
                   )}
                 </View>
-                <View style={style.datePickerRow}>
-                  <TouchableOpacity onPress={() => setShowDatePicker({ ...showDatePicker, end: true })} style={style.datePickerButton}>
-                    <Ionicons name="calendar-outline" size={20} color={COLORS.teal} />
-                    <Text style={style.datePickerText}>End Date: {formData.endDate?.toDateString() || "Select"}</Text>
-                  </TouchableOpacity>
-                  {showDatePicker.end && (
-                    <DateTimePicker 
-                      value={formData.endDate instanceof Date ? formData.endDate : new Date()} 
-                      mode="date" 
-                      onChange={(e, d) => { 
-                        setShowDatePicker({ ...showDatePicker, end: false }); 
-                        if(d) handleFormChange("endDate", d); 
-                      }} 
+              )}
+
+              {modalType === "viewApplication" && selectedItem && (
+                <View style={style.profileView}>
+                  <View style={style.profileItem}>
+                    <Ionicons name="person" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Applicant:</Text>
+                    <Text style={style.profileValue}>{selectedItem.userProfile?.username || selectedItem.fullName || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="mail" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Email:</Text>
+                    <Text style={style.profileValue}>{selectedItem.email || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="card" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Reg No:</Text>
+                    <Text style={style.profileValue}>{selectedItem.regNo || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileItem}>
+                    <Ionicons name="briefcase" size={18} color={COLORS.teal} />
+                    <Text style={style.profileLabel}>Position Applied:</Text>
+                    <Text style={style.profileValue}>{selectedItem.position || 'N/A'}</Text>
+                  </View>
+                  <View style={style.profileSection}>
+                    <Text style={style.profileSectionTitle}>Manifesto/Bio:</Text>
+                    <Text style={style.profileDescription}>{selectedItem.manifesto || 'No manifesto provided.'}</Text>
+                  </View>
+                  
+                  <View style={style.modalActionGroup}>
+                    <StyledButton 
+                      title="Approve" 
+                      onPress={() => approveApplication(selectedItem)} 
+                      iconName="checkmark-circle" 
+                      color={COLORS.success} 
                     />
-                  )}
+                    <StyledButton 
+                      title="Reject" 
+                      onPress={() => rejectApplication(selectedItem.id)} 
+                      iconName="close-circle" 
+                      color={COLORS.error} 
+                    />
+                  </View>
                 </View>
-              </>
-            )}
+              )}
+            </ScrollView>
 
-            {(modalType === "createAnnouncement" || modalType === "editAnnouncement") && (
-              <>
-                <TextInput 
-                  placeholder="Title" 
-                  value={formData.title} 
-                  onChangeText={(v) => handleFormChange("title", v)} 
-                  style={style.input} 
-                  placeholderTextColor={COLORS.textGray} 
+            {submitAction && (modalType !== "viewApplication" && modalType !== "viewCandidate") && (
+              <View style={style.modalFooter}>
+                <StyledButton 
+                  title={submitButtonTitle} 
+                  onPress={submitAction} 
+                  iconName="checkmark-circle" 
+                  color={COLORS.teal}
                 />
-                <TextInput 
-                  placeholder="Message" 
-                  value={formData.message} 
-                  onChangeText={(v) => handleFormChange("message", v)} 
-                  style={[style.input, { height: 100 }]} 
-                  multiline 
-                  placeholderTextColor={COLORS.textGray} 
-                />
-              </>
-            )}
-            
-            {modalType === "viewCandidate" && selectedItem && (
-              <View>
-                <Text style={style.modalDetailText}>Name: {selectedItem.userProfile?.username || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Email: {selectedItem.userProfile?.email || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Position: {selectedItem.position || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Vote Count: {selectedItem.voteCount || 0}</Text>
-                <Text style={style.modalDetailText}>Description: {selectedItem.description || 'No manifesto/description provided.'}</Text>
-                <Text style={style.modalDetailText}>Status: Approved Candidate</Text>
-                {selectedItem.image && <Text style={style.modalDetailText}>Image URL: {selectedItem.image}</Text>}
               </View>
             )}
-
-            {modalType === "viewApplication" && selectedItem && (
-              <View>
-                <Text style={style.modalDetailText}>Applicant: {selectedItem.userProfile?.username || selectedItem.fullName || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Email: {selectedItem.email || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Reg No: {selectedItem.regNo || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Position Applied: {selectedItem.position || 'N/A'}</Text>
-                <Text style={style.modalDetailText}>Manifesto/Bio: {selectedItem.manifesto || 'No manifesto provided.'}</Text>
-                
-                <View style={style.modalActionGroup}>
-                  <StyledButton title="Approve & Promote" onPress={() => approveApplication(selectedItem)} iconName="checkmark-circle" color={COLORS.success} />
-                  <StyledButton title="Reject" onPress={() => rejectApplication(selectedItem.id)} iconName="close-circle" color={COLORS.error} />
-                </View>
-              </View>
-            )}
-
-            {submitAction && (modalType !== "viewApplication") && (
-              <StyledButton title={submitButtonTitle} onPress={submitAction} iconName="send" />
-            )}
-            <StyledButton title="Close" onPress={closeModal} color={COLORS.redStart} iconName="close" />
           </View>
         </LinearGradient>
       </Modal>
@@ -1281,77 +1795,823 @@ export default function AdminDashboard() {
   return (
     <LinearGradient colors={[COLORS.darkBlue, '#1c2e4f']} style={style.container}>
       <View style={style.header}>
-        <Text style={style.title}>Admin Dashboard</Text>
-        <Text style={style.subtitle}>Welcome, Administrator</Text>
+        <View>
+          <Text style={style.title}>Admin Dashboard</Text>
+          <Text style={style.subtitle}>Welcome, Administrator</Text>
+        </View>
         <TouchableOpacity style={style.logout} onPress={() => auth.signOut()}>
-          <Ionicons name="log-out" size={24} color={COLORS.error} />
+          <Ionicons name="log-out" size={26} color={COLORS.error} />
         </TouchableOpacity>
       </View>
 
-      <View>
-        <FlatList
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          data={["Dashboard", "Users", "Candidates", "Elections", "Voting", "Results", "Announcements", "Reports"]}
-          keyExtractor={item => item}
-          renderItem={({ item: tab }) => (
-            <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={[style.tab, activeTab === tab && style.activeTab]}>
-              <Text style={style.tabText}>{tab}</Text>
-            </TouchableOpacity>
-          )}
-          style={style.tabBar}
-        />
-      </View>
+      <ScrollView 
+        horizontal 
+        showsHorizontalScrollIndicator={false}
+        style={style.tabBar}
+        contentContainerStyle={style.tabBarContent}
+      >
+        {["Dashboard", "Users", "Candidates", "Elections", "Voting", "Results", "Announcements", "Reports"].map((tab) => (
+          <TouchableOpacity 
+            key={tab} 
+            onPress={() => setActiveTab(tab)} 
+            style={[style.tab, activeTab === tab && style.activeTab]}
+          >
+            <Text style={[style.tabText, activeTab === tab && style.activeTabText]}>{tab}</Text>
+            {activeTab === tab && <View style={style.tabIndicator} />}
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
 
       <View style={style.contentArea}>
         {renderTabContent()}
       </View>
 
       {renderModal()}
+      
+      {loading && (
+        <View style={style.loadingOverlay}>
+          <ActivityIndicator size="large" color={COLORS.highlight} />
+          <Text style={style.loadingText}>Processing...</Text>
+        </View>
+      )}
     </LinearGradient>
   );
 }
 
-// --- STYLESHEET ---
+// --- ENHANCED STYLESHEET ---
 const style = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.darkBlue },
-  contentArea: { flex: 1, paddingBottom: 20 },
-  header: { alignItems: "center", marginBottom: 10, padding: 20, paddingTop: 60, backgroundColor: 'rgba(0,0,0,0.1)' },
-  title: { fontSize: 30, fontWeight: "800", color: COLORS.white },
-  subtitle: { fontSize: 16, color: COLORS.lightBlue, marginTop: 5 },
-  logout: { position: "absolute", right: 20, top: 60 },
-  tabBar: { flexDirection: "row", marginBottom: 20, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: COLORS.teal + '30' },
-  tab: { paddingVertical: 12, paddingHorizontal: 15, marginHorizontal: 5, borderRadius: 8 },
-  activeTab: { borderBottomWidth: 3, borderBottomColor: COLORS.highlight, backgroundColor: 'rgba(255,255,255,0.05)' },
-  tabText: { color: COLORS.white, fontWeight: "600" },
+  contentArea: { flex: 1 },
+  header: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-between', 
+    alignItems: 'center',
+    marginBottom: 15, 
+    padding: 20, 
+    paddingTop: 60, 
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.teal + '30'
+  },
+  title: { fontSize: 32, fontWeight: "800", color: COLORS.white, letterSpacing: 0.5 },
+  subtitle: { fontSize: 14, color: COLORS.lightBlue, marginTop: 4, opacity: 0.8 },
+  logout: { 
+    padding: 8, 
+    borderRadius: 8, 
+    backgroundColor: COLORS.error + '20' 
+  },
+  
+  // Tab Bar
+  tabBar: { 
+    maxHeight: 60,
+    borderBottomWidth: 1, 
+    borderBottomColor: COLORS.teal + '20',
+    backgroundColor: 'rgba(0,0,0,0.1)'
+  },
+  tabBarContent: {
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  tab: { 
+    paddingVertical: 10, 
+    paddingHorizontal: 16, 
+    marginHorizontal: 4, 
+    borderRadius: 8,
+    position: 'relative'
+  },
+  activeTab: { 
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  tabText: { 
+    color: COLORS.lightBlue, 
+    fontWeight: "600", 
+    fontSize: 14,
+    opacity: 0.7
+  },
+  activeTabText: {
+    color: COLORS.highlight,
+    opacity: 1
+  },
+  tabIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: COLORS.highlight,
+    borderRadius: 2
+  },
+  
+  // Content Sections
   dashboardContainer: { padding: 20, flex: 1 },
   section: { padding: 20, flex: 1 },
-  sectionTitle: { fontSize: 24, color: COLORS.highlight, fontWeight: 'bold', marginBottom: 15 },
-  subTitle: { fontSize: 18, color: COLORS.lightBlue, marginTop: 15, marginBottom: 10, borderLeftWidth: 3, borderLeftColor: COLORS.teal, paddingLeft: 10 },
-  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", marginBottom: 20 },
-  card: { padding: 15, borderRadius: 10, alignItems: "flex-start", marginVertical: 8, width: '48%', borderColor: COLORS.teal, borderWidth: 1, shadowColor: COLORS.teal, shadowOpacity: 0.5, shadowRadius: 5 },
-  cardNumber: { fontSize: 24, color: COLORS.white, fontWeight: "bold", marginTop: 5 },
-  cardLabel: { color: COLORS.lightBlue, fontSize: 14 },
-  cardDetail: { color: COLORS.highlight, fontSize: 12, marginTop: 3 },
-  actionGroup: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15 },
-  styledButton: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 8, marginBottom: 10, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 3 },
-  styledButtonText: { color: COLORS.white, fontSize: 16, fontWeight: "bold" },
-  listItem: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: COLORS.softGray, padding: 15, borderRadius: 10, marginBottom: 8, borderLeftWidth: 4, borderLeftColor: COLORS.teal },
-  listItemText: { color: COLORS.darkBlue, fontSize: 14, flexShrink: 1, marginLeft: 5 },
-  listItemTextBold: { color: COLORS.darkBlue, fontSize: 16, fontWeight: 'bold' },
-  listItemStatus: { paddingHorizontal: 8, borderRadius: 5, fontWeight: 'bold', fontSize: 12 },
-  statusActive: { backgroundColor: COLORS.success + '90', color: COLORS.white },
-  statusEnded: { backgroundColor: COLORS.error + '90', color: COLORS.white },
-  statusPending: { backgroundColor: COLORS.textGray + '90', color: COLORS.white },
-  rowActions: { flexDirection: 'row', alignItems: 'center' },
-  actionIcon: { marginLeft: 10 },
-  modalContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  modalContent: { backgroundColor: COLORS.white, padding: 25, borderRadius: 12, width: "90%", maxHeight: "80%", elevation: 10, shadowColor: COLORS.highlight, shadowOpacity: 0.3, shadowRadius: 10 },
-  modalTitle: { fontSize: 22, fontWeight: "bold", color: COLORS.darkBlue, marginBottom: 20, borderBottomWidth: 1, borderBottomColor: COLORS.borderGray, paddingBottom: 10 },
-  modalDetailText: { fontSize: 16, color: COLORS.darkBlue, marginBottom: 8 },
-  modalActionGroup: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 20, marginBottom: 10 },
-  input: { backgroundColor: COLORS.softGray, borderRadius: 6, padding: 12, marginBottom: 15, color: COLORS.darkBlue, borderColor: COLORS.borderGray, borderWidth: 1 },
-  datePickerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 15, padding: 10, backgroundColor: COLORS.softGray, borderRadius: 6, justifyContent: 'space-between' },
-  datePickerButton: { flexDirection: 'row', alignItems: 'center' },
-  datePickerText: { marginLeft: 10, color: COLORS.darkBlue },
+  sectionTitle: { 
+    fontSize: 26, 
+    color: COLORS.white, 
+    fontWeight: 'bold', 
+    marginBottom: 20,
+    letterSpacing: 0.5
+  },
+  subTitle: { 
+    fontSize: 18, 
+    color: COLORS.lightBlue, 
+    marginTop: 20, 
+    marginBottom: 12, 
+    fontWeight: '600',
+    borderLeftWidth: 4, 
+    borderLeftColor: COLORS.teal, 
+    paddingLeft: 12 
+  },
+  
+  // Grid & Cards
+  grid: { 
+    flexDirection: "row", 
+    flexWrap: "wrap", 
+    justifyContent: "space-between", 
+    marginBottom: 20 
+  },
+  card: { 
+    padding: 18, 
+    borderRadius: 16, 
+    alignItems: "flex-start", 
+    marginVertical: 8, 
+    width: '48%', 
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.1)',
+    shadowColor: '#000', 
+    shadowOpacity: 0.3, 
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5
+  },
+  cardIconContainer: {
+    marginBottom: 8
+  },
+  cardNumber: { 
+    fontSize: 28, 
+    color: COLORS.white, 
+    fontWeight: "bold", 
+    marginTop: 8,
+    marginBottom: 4
+  },
+  cardLabel: { 
+    color: COLORS.lightBlue, 
+    fontSize: 13,
+    fontWeight: '500',
+    opacity: 0.9
+  },
+  cardDetail: { 
+    color: COLORS.highlight, 
+    fontSize: 11, 
+    marginTop: 4,
+    fontWeight: '600'
+  },
+  
+  // Quick Actions
+  quickActionsContainer: {
+    marginVertical: 20
+  },
+  quickActionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginTop: 10
+  },
+  quickActionCard: {
+    width: '48%',
+    backgroundColor: COLORS.cardBg,
+    padding: 20,
+    borderRadius: 16,
+    alignItems: 'center',
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  quickActionText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 8
+  },
+  
+  // Stats Card
+  statsCard: {
+    backgroundColor: COLORS.cardBg,
+    padding: 24,
+    borderRadius: 16,
+    alignItems: 'center',
+    marginBottom: 20,
+    borderWidth: 1.5,
+    borderColor: COLORS.teal + '40',
+  },
+  statsCardNumber: {
+    fontSize: 42,
+    color: COLORS.highlight,
+    fontWeight: 'bold',
+    marginVertical: 8
+  },
+  statsCardLabel: {
+    color: COLORS.lightBlue,
+    fontSize: 16,
+    fontWeight: '600'
+  },
+  statsCardSubLabel: {
+    color: COLORS.textGray,
+    fontSize: 12,
+    marginTop: 4,
+    opacity: 0.8
+  },
+  
+  // Buttons
+  actionGroup: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-between', 
+    marginBottom: 20,
+    gap: 10
+  },
+  styledButton: { 
+    flexDirection: 'row', 
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 14, 
+    borderRadius: 12, 
+    marginBottom: 10, 
+    elevation: 3, 
+    shadowColor: '#000', 
+    shadowOffset: { width: 0, height: 2 }, 
+    shadowOpacity: 0.25, 
+    shadowRadius: 4,
+    flex: 1
+  },
+  styledButtonSmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    marginHorizontal: 4
+  },
+  styledButtonText: { 
+    color: COLORS.white, 
+    fontSize: 15, 
+    fontWeight: "700",
+    letterSpacing: 0.3
+  },
+  styledButtonTextSmall: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '600'
+  },
+  actionButton: {
+    padding: 10,
+    borderRadius: 10,
+    marginHorizontal: 4,
+    flexDirection: 'row',
+    alignItems: 'center'
+  },
+  actionButtonText: {
+    marginLeft: 6,
+    fontSize: 13,
+    fontWeight: '600'
+  },
+  
+  // List Items
+  listItem: { 
+    flexDirection: "row", 
+    justifyContent: "space-between", 
+    alignItems: "center", 
+    backgroundColor: COLORS.cardBg, 
+    padding: 16, 
+    borderRadius: 12, 
+    marginBottom: 10, 
+    borderLeftWidth: 4, 
+    borderLeftColor: COLORS.teal,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  listItemText: { 
+    color: COLORS.lightBlue, 
+    fontSize: 13, 
+    flexShrink: 1, 
+    marginLeft: 4,
+    opacity: 0.9
+  },
+  listItemTextSmall: {
+    color: COLORS.lightBlue,
+    fontSize: 11,
+    opacity: 0.8
+  },
+  listItemTextBold: { 
+    color: COLORS.white, 
+    fontSize: 16, 
+    fontWeight: '700',
+    marginBottom: 4
+  },
+  
+  // User Avatar
+  userAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.teal + '40',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.teal
+  },
+  userAvatarText: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold'
+  },
+  
+  // Badges & Status
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+    marginTop: 4
+  },
+  badgeVoter: {
+    backgroundColor: COLORS.textGray + '30'
+  },
+  badgeCandidate: {
+    backgroundColor: COLORS.purple + '30'
+  },
+  badgeAdmin: {
+    backgroundColor: COLORS.teal + '30'
+  },
+  badgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: 0.5
+  },
+  
+  listItemStatus: { 
+    paddingHorizontal: 10, 
+    paddingVertical: 6,
+    borderRadius: 8, 
+    fontWeight: 'bold', 
+    fontSize: 11 
+  },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5
+  },
+  statusActive: { 
+    backgroundColor: COLORS.success + '30',
+    borderWidth: 1,
+    borderColor: COLORS.success
+  },
+  statusEnded: { 
+    backgroundColor: COLORS.error + '30',
+    borderWidth: 1,
+    borderColor: COLORS.error
+  },
+  statusPending: { 
+    backgroundColor: COLORS.warning + '30',
+    borderWidth: 1,
+    borderColor: COLORS.warning
+  },
+  
+  rowActions: { 
+    flexDirection: 'row', 
+    alignItems: 'center' 
+  },
+  actionIcon: { 
+    marginLeft: 12,
+    padding: 6
+  },
+  
+  // Vote Count
+  voteCountContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4
+  },
+  voteCountText: {
+    color: COLORS.success,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6
+  },
+  
+  voteStatsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6
+  },
+  voteStatsText: {
+    color: COLORS.teal,
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8
+  },
+  voteSubText: {
+    color: COLORS.textGray,
+    fontSize: 11,
+    marginTop: 2,
+    opacity: 0.7
+  },
+  
+  // Candidate Sections
+  candidateSection: {
+    marginBottom: 24
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12
+  },
+  countBadge: {
+    backgroundColor: COLORS.warning + '30',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginLeft: 10,
+    borderWidth: 1,
+    borderColor: COLORS.warning
+  },
+  countBadgeText: {
+    color: COLORS.warning,
+    fontSize: 14,
+    fontWeight: 'bold'
+  },
+  
+  // Election Cards
+  electionCard: {
+    backgroundColor: COLORS.cardBg,
+    padding: 18,
+    borderRadius: 14,
+    marginBottom: 14,
+    borderLeftWidth: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  electionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12
+  },
+  electionTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 6
+  },
+  societyTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.purple + '20',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: COLORS.purple + '40'
+  },
+  societyTagText: {
+    color: COLORS.purple,
+    fontSize: 12,
+    fontWeight: '600'
+  },
+  electionDetail: {
+    color: COLORS.lightBlue,
+    fontSize: 13,
+    marginBottom: 8,
+    opacity: 0.9
+  },
+  electionDescription: {
+    color: COLORS.textGray,
+    fontSize: 13,
+    marginTop: 8,
+    fontStyle: 'italic'
+  },
+  electionActions: {
+    flexDirection: 'row',
+    marginTop: 12,
+    flexWrap: 'wrap',
+    gap: 8
+  },
+  
+  // Result Cards
+  resultCard: {
+    backgroundColor: COLORS.cardBg,
+    padding: 18,
+    borderRadius: 14,
+    marginBottom: 14,
+    borderLeftWidth: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  resultHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14
+  },
+  resultTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold',
+    flex: 1
+  },
+  resultActions: {
+    flexDirection: 'row',
+    marginTop: 12,
+    flexWrap: 'wrap',
+    gap: 8
+  },
+  publishedIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)'
+  },
+  publishedText: {
+    color: COLORS.success,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6
+  },
+  
+  // Announcement Cards
+  announcementCard: {
+    backgroundColor: COLORS.cardBg,
+    padding: 18,
+    borderRadius: 14,
+    marginBottom: 14,
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.highlight,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  announcementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12
+  },
+  announcementTitle: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginLeft: 12,
+    flex: 1
+  },
+  announcementMessage: {
+    color: COLORS.lightBlue,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 10
+  },
+  announcementDate: {
+    color: COLORS.textGray,
+    fontSize: 12,
+    marginBottom: 12,
+    opacity: 0.8
+  },
+  announcementActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8
+  },
+  
+  // Report Cards
+  reportDescription: {
+    color: COLORS.lightBlue,
+    fontSize: 14,
+    marginBottom: 20,
+    lineHeight: 20,
+    opacity: 0.8
+  },
+  reportCard: {
+    backgroundColor: COLORS.cardBg,
+    padding: 18,
+    borderRadius: 14,
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4
+  },
+  reportIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 16
+  },
+  reportContent: {
+    flex: 1
+  },
+  reportTitle: {
+    color: COLORS.white,
+    fontSize: 17,
+    fontWeight: 'bold',
+    marginBottom: 4
+  },
+  reportSubtitle: {
+    color: COLORS.lightBlue,
+    fontSize: 13,
+    opacity: 0.8
+  },
+  
+  // Modal Styles
+  modalContainer: { 
+    flex: 1, 
+    justifyContent: "center", 
+    alignItems: "center",
+    padding: 20
+  },
+  modalContent: { 
+    backgroundColor: COLORS.white, 
+    borderRadius: 20, 
+    width: "100%", 
+    maxHeight: "85%", 
+    elevation: 20, 
+    shadowColor: COLORS.highlight, 
+    shadowOpacity: 0.4, 
+    shadowRadius: 15,
+    shadowOffset: { width: 0, height: 10 },
+    overflow: 'hidden'
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderGray
+  },
+  modalTitle: { 
+    fontSize: 22, 
+    fontWeight: "bold", 
+    color: COLORS.darkBlue,
+    flex: 1
+  },
+  modalClose: {
+    padding: 4
+  },
+  modalBody: {
+    padding: 20,
+    maxHeight: '70%'
+  },
+  modalFooter: {
+    padding: 20,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderGray
+  },
+  modalActionGroup: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-around', 
+    marginTop: 20,
+    gap: 12
+  },
+  
+  // Input Styles
+  inputGroup: {
+    marginBottom: 20
+  },
+  inputLabel: {
+    color: COLORS.darkBlue,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8
+  },
+  inputHint: {
+    color: COLORS.textGray,
+    fontSize: 12,
+    marginTop: 6,
+    fontStyle: 'italic'
+  },
+  input: { 
+    backgroundColor: COLORS.softGray, 
+    borderRadius: 10, 
+    padding: 14, 
+    color: COLORS.darkBlue, 
+    borderColor: COLORS.borderGray, 
+    borderWidth: 1.5,
+    fontSize: 15
+  },
+  textArea: {
+    height: 100,
+    textAlignVertical: 'top',
+    paddingTop: 12
+  },
+  datePickerButton: { 
+    flexDirection: 'row', 
+    alignItems: 'center',
+    backgroundColor: COLORS.softGray,
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderGray
+  },
+  datePickerText: { 
+    marginLeft: 12, 
+    color: COLORS.darkBlue,
+    fontSize: 15,
+    flex: 1
+  },
+  
+  // Profile View (Modal)
+  profileView: {
+    gap: 16
+  },
+  profileItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderGray
+  },
+  profileLabel: {
+    color: COLORS.textGray,
+    fontSize: 14,
+    fontWeight: '600',
+    minWidth: 80
+  },
+  profileValue: {
+    color: COLORS.darkBlue,
+    fontSize: 15,
+    flex: 1,
+    fontWeight: '500'
+  },
+  profileSection: {
+    marginTop: 8
+  },
+  profileSectionTitle: {
+    color: COLORS.darkBlue,
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 8
+  },
+  profileDescription: {
+    color: COLORS.textGray,
+    fontSize: 14,
+    lineHeight: 22,
+    backgroundColor: COLORS.softGray,
+    padding: 14,
+    borderRadius: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.teal
+  },
+  
+  // Empty State
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    opacity: 0.6
+  },
+  emptyStateText: {
+    color: COLORS.lightBlue,
+    fontSize: 15,
+    marginTop: 12,
+    fontWeight: '500'
+  },
+  
+  // Loading Overlay
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1000
+  },
+  loadingText: {
+    color: COLORS.white,
+    fontSize: 16,
+    marginTop: 12,
+    fontWeight: '600'
+  }
 });

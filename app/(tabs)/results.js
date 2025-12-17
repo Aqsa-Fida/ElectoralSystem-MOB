@@ -306,24 +306,51 @@ export default function ResultsScreen() {
         const positions = Object.keys(electionResults);
         const resultsByPosition = positions.map(position => {
             const result = electionResults[position];
-            const positionTotal = result.details ? Object.values(result.details).reduce((a, b) => a + b, 0) : 0;
+            let candidates = [];
+            let positionTotal = 0;
 
-            const candidates = result.details 
-                ? Object.entries(result.details).map(([cid, votes]) => {
-                    // ROBUST LOOKUP
-                    const candidateData = candidatesMap[cid];
-                    const name = candidateData?.name || candidateData?.fullName || candidateData?.username || 'Unknown';
+            // --- STRATEGY 1: Handle 'allCandidates' Array (Primary) ---
+            if (result.allCandidates && Array.isArray(result.allCandidates)) {
+                candidates = result.allCandidates.map(c => {
+                    const metadata = candidatesMap[c.candidateId] || {};
                     
-                    return { cid, name, votes };
-                }).sort((a, b) => b.votes - a.votes)
-                : [];
+                    return {
+                        cid: c.candidateId,
+                        // ✅ FIX: Spread metadata FIRST so we don't overwrite the real vote count
+                        ...metadata, 
+                        // Now set the specific values from the Results calculation
+                        name: c.candidateName || metadata.name || metadata.fullName || 'Unknown',
+                        votes: c.voteCount || 0, 
+                    };
+                });
+                
+                // Calculate total from the candidates array
+                positionTotal = result.votes || candidates.reduce((sum, c) => sum + c.votes, 0);
+            }
+            // --- STRATEGY 2: Handle 'details' Map (Fallback) ---
+            else if (result.details) {
+                candidates = Object.entries(result.details).map(([cid, votes]) => {
+                    const metadata = candidatesMap[cid] || {};
+                    return { 
+                        cid, 
+                        // ✅ FIX: Spread metadata FIRST here too
+                        ...metadata,
+                        name: metadata.name || metadata.fullName || 'Unknown', 
+                        votes: typeof votes === 'number' ? votes : 0,
+                    };
+                });
+                positionTotal = Object.values(result.details).reduce((a, b) => a + b, 0);
+            }
+
+            // --- FINAL SORTING & WINNER LOGIC ---
+            candidates.sort((a, b) => b.votes - a.votes);
 
             // Tie Detection
             const topVote = candidates.length > 0 ? candidates[0].votes : 0;
             const tiedCandidates = candidates.filter(c => c.votes === topVote && c.votes > 0);
             const isTie = tiedCandidates.length > 1;
 
-            // Mark winner only if NO tie
+            // Mark winner
             candidates.forEach(c => {
                 c.isWinner = !isTie && c.votes === topVote && c.votes > 0;
             });
@@ -332,8 +359,7 @@ export default function ResultsScreen() {
         });
 
         const totalUniqueBallots = Math.max(...resultsByPosition.map(p => p.total), 0);
-        // Estimate total candidates count
-        const totalCandidates = Object.keys(candidatesMap).filter(k => k.length > 10).length; // simple filter to avoid dupe keys
+        const totalCandidates = Object.keys(candidatesMap).length || resultsByPosition.reduce((acc, curr) => acc + curr.candidates.length, 0);
 
         return { 
             totalVotes: totalUniqueBallots, 

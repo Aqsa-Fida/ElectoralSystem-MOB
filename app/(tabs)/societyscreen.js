@@ -3,7 +3,8 @@ import { Picker } from '@react-native-picker/picker';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { addDoc, collection, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
+import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore'; // Re-added query/where for users
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -22,13 +23,10 @@ import {
 import { SOCIETY_POSITIONS } from '../../constants/positions';
 import { auth, db } from '../../firebase/config';
 
-
 const COLORS = {
   darkBlue: '#0A1833',
   teal: '#007BA7',
   lightBlue: '#C6E5FF',
-  redStart: '#FF6B6B',
-  redEnd: '#FF8E53',
   white: '#FFFFFF',
   softGray: '#f8fafc',
   gray: '#f5f5f5',
@@ -39,7 +37,11 @@ const COLORS = {
   overlayEnd: 'rgba(0,123,167,0.88)',
 };
 
-// Removed ELECTION_END_DATE constant and calculateTotalHoursRemaining function
+// Helper for case-insensitive matching
+const isMatch = (str1, str2) => {
+    if (!str1 || !str2) return false;
+    return str1.trim().toLowerCase() === str2.trim().toLowerCase();
+};
 
 export default function SocietyScreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -47,52 +49,127 @@ export default function SocietyScreen() {
   const formFadeAnim = useRef(new Animated.Value(0)).current;
   const formSlideAnim = useRef(new Animated.Value(400)).current;
 
+  // --- STATE ---
+  const [currentSociety, setCurrentSociety] = useState('stem'); 
   const [memberCount, setMemberCount] = useState('...');
-  const [hoursLeft, setHoursLeft] = useState('...'); // Now holds status text
-  const [votesCast, setVotesCast] = useState('...');
+  const [statusText, setStatusText] = useState('Loading...');
+  const [votesCast, setVotesCast] = useState('0');
   const [candidatesCount, setCandidatesCount] = useState('...');
+  const [activeElectionId, setActiveElectionId] = useState(null);
+  
   const [showCandidateForm, setShowCandidateForm] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  const [form, setForm] = useState({
-    fullName: '', regNo: '', position: '', manifesto: '', photoUri: null,
-  });
+  const [form, setForm] = useState({ fullName: '', position: '', manifesto: '', photoUri: null });
 
   useEffect(() => {
-    const fetchData = async () => {
+    const fetchSocietyData = async (user) => {
       try {
-        const [usersSnap, candidatesSnap, votesSnap] = await Promise.all([
-          getDocs(query(collection(db, 'users'), where('society', '==', 'stem'))),
-          getDocs(query(collection(db, 'candidates'), where('approvedAt', '!=', null))),
-          getDocs(collection(db, 'votes')),
-        ]);
+        console.log("🔄 STARTING CROSS-REFERENCE FETCH...");
 
-        // --- REPLACED HOURS CALCULATION WITH A STATIC STATUS STRING ---
-        const electionStatus = 'LIVE'; // Status to display in place of hours
-        // -------------------------------------------------------------
+        // 1. Get Logged-in User's Society
+        let rawSociety = 'stem'; 
+        const userDoc = await getDoc(doc(db, 'users', user.uid));
+        if (userDoc.exists() && userDoc.data().society) {
+          rawSociety = userDoc.data().society;
+        }
+        const userSociety = rawSociety.trim().toLowerCase(); 
+        setCurrentSociety(userSociety);
+        console.log(`📍 Society: '${userSociety}'`);
 
-        setMemberCount(usersSnap.size || 0);
-        setCandidatesCount(candidatesSnap.size || 0);
-        setVotesCast(votesSnap.size || 0);
-        setHoursLeft(electionStatus);
+        // 2. Fetch ALL Users in this Society (To filter candidates later)
+        // This is the "Source of Truth" for who belongs to 'stem'
+        const usersRef = collection(db, 'users');
+        const usersQuery = query(usersRef, where('society', '==', userSociety));
+        const usersSnap = await getDocs(usersQuery);
+        
+        // Create a Set of valid User IDs for this society
+        const validUserIds = new Set();
+        usersSnap.forEach(doc => validUserIds.add(doc.id));
+        setMemberCount(usersSnap.size);
+        console.log(`👥 Found ${usersSnap.size} members in ${userSociety}`);
+
+        // 3. Fetch Elections (Filter by society string in JS)
+        const electionsSnap = await getDocs(collection(db, 'elections'));
+        const matchingElections = electionsSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter(e => isMatch(e.society, userSociety));
+
+        // Sort Elections
+        matchingElections.sort((a, b) => {
+             if (a.status === 'active' && b.status !== 'active') return -1;
+             if (b.status === 'active' && a.status !== 'active') return 1;
+             const dateA = a.startDate?.toDate ? a.startDate.toDate() : new Date(0);
+             const dateB = b.startDate?.toDate ? b.startDate.toDate() : new Date(0);
+             return dateB - dateA; 
+        });
+
+        // Determine Status
+        let currentStatus = 'NO ELECTION';
+        let targetElection = null;
+
+        if (matchingElections.length > 0) {
+            targetElection = matchingElections[0];
+            setActiveElectionId(targetElection.id);
+            
+            if (targetElection.status === 'active') currentStatus = 'LIVE';
+            else if (targetElection.status === 'ended') currentStatus = 'ENDED';
+            else currentStatus = (targetElection.status || 'UPCOMING').toUpperCase();
+            
+            console.log(`🗳️ Election ID: ${targetElection.id} | Status: ${currentStatus}`);
+        }
+        setStatusText(currentStatus);
+
+        // 4. Fetch Candidates & Cross-Reference with Users
+        const candidatesSnap = await getDocs(collection(db, 'candidates'));
+        
+        const validCandidates = candidatesSnap.docs.filter(doc => {
+            const data = doc.data();
+            // Candidate must be approved
+            if (!data.approvedAt) return false;
+
+            // CHECK: Is this candidate's ID inside the 'validUserIds' set?
+            // We check doc.id (often matches uid) AND data.userId (if stored explicitly)
+            const isMemberOfSociety = validUserIds.has(doc.id) || (data.userId && validUserIds.has(data.userId));
+            
+            return isMemberOfSociety;
+        });
+
+        setCandidatesCount(validCandidates.length);
+        console.log(`✅ Verified Candidates (in ${userSociety}): ${validCandidates.length}`);
+
+        // 5. Fetch Votes
+        const votesSnap = await getDocs(collection(db, 'votes'));
+        
+        if (targetElection) {
+            const validVotes = votesSnap.docs.filter(doc => {
+                const vData = doc.data();
+                return vData.electionId && vData.electionId.trim() === targetElection.id.trim();
+            });
+            console.log(`🗳️ Votes Cast: ${validVotes.length}`);
+            setVotesCast(validVotes.length);
+        } else {
+            setVotesCast(0);
+        }
+
       } catch (err) {
-        // Fallback values in case of API/network error
-        console.error("Failed to fetch society stats:", err);
-        setMemberCount(284);
-        setCandidatesCount(12);
-        setVotesCast(428);
-        setHoursLeft('N/A');
+        console.error("❌ CRITICAL ERROR:", err);
       }
     };
 
-    fetchData();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) fetchSocietyData(user);
+    });
 
     Animated.parallel([
       Animated.timing(fadeAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
       Animated.timing(slideAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
     ]).start();
+
+    return () => unsubscribe();
   }, []);
 
+  // --- UI Handlers ---
   const openForm = () => {
     setShowCandidateForm(true);
     Animated.parallel([
@@ -109,56 +186,39 @@ export default function SocietyScreen() {
   };
 
   const pickImage = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert("Permission Required", "Please allow photo access.");
-      return;
-    }
     const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
+      allowsEditing: true, aspect: [1, 1], quality: 0.8,
     });
-    if (!result.canceled) {
-      setForm({ ...form, photoUri: result.assets[0].uri });
-    }
+    if (!result.canceled) setForm({ ...form, photoUri: result.assets[0].uri });
   };
 
   const submitApplication = async () => {
-    if (!form.fullName || !form.regNo || !form.position || !form.manifesto || !form.photoUri) {
-      Alert.alert("Incomplete Form", "Please fill all fields and upload a photo.");
-      return;
-    }
-    if (!auth.currentUser) {
-      Alert.alert("Login Required", "You must be logged in to apply.");
+    if (!form.fullName || !form.position || !form.manifesto || !form.photoUri) {
+      Alert.alert("Missing Info", "Please fill all fields and upload a photo.");
       return;
     }
     setUploading(true);
     try {
-      // NOTE: This application does not handle photo storage in Firebase Storage.
-      // In a real app, you would upload form.photoUri to Firebase Storage here 
-      // and save the resulting public URL to Firestore instead of the local URI.
       await addDoc(collection(db, "candidateApplications"), {
         uid: auth.currentUser.uid,
         email: auth.currentUser.email,
         fullName: form.fullName.trim(),
-        regNo: form.regNo.trim().toUpperCase(),
         position: form.position,
         manifesto: form.manifesto,
-        photoUri: form.photoUri, // Storing local URI temporarily for demo
+        photoUri: form.photoUri, 
+        society: currentSociety, 
+        electionId: activeElectionId, 
         status: "pending",
         appliedAt: serverTimestamp(),
       });
-      Alert.alert("Success!", "Application submitted for review.", [{ text: "OK", onPress: closeForm }]);
+      Alert.alert("Success", "Application submitted.", [{ text: "OK", onPress: closeForm }]);
     } catch (error) {
-      console.error("Submission error:", error);
-      Alert.alert("Error", "Failed to submit application. Check console for details.");
+      Alert.alert("Error", "Failed to submit.");
     } finally {
       setUploading(false);
     }
   };
 
-  // Replaced SafeAreaView with standard View
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.gray }}>
       <StatusBar backgroundColor={COLORS.darkBlue} barStyle="light-content" />
@@ -176,7 +236,7 @@ export default function SocietyScreen() {
               style={{ width: 90, height: 90, borderRadius: 45, borderWidth: 4, borderColor: COLORS.white, marginBottom: 12 }}
             />
             <Text style={{ fontSize: 30, fontWeight: 'bold', color: COLORS.white, textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.4)', textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 8 }}>
-              Welcome to STEM Society
+              {currentSociety.toUpperCase()} SOCIETY
             </Text>
             <Text style={{ fontSize: 15, color: COLORS.lightBlue, marginTop: 6, letterSpacing: 1.2, fontWeight: '600' }}>
               Innovate · Create · Elevate
@@ -184,7 +244,7 @@ export default function SocietyScreen() {
           </LinearGradient>
         </ImageBackground>
 
-        {/* About Card - Reduced spacing */}
+        {/* About Card */}
         <Animated.View style={[{ marginHorizontal: 20, marginTop: -40, marginBottom: 5, borderRadius: 32, overflow: 'hidden', shadowColor: COLORS.teal, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.35, shadowRadius: 25, elevation: 20 }, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
           <ImageBackground
             source={{ uri: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&q=80' }}
@@ -193,16 +253,16 @@ export default function SocietyScreen() {
           >
             <LinearGradient colors={[COLORS.overlay, COLORS.overlayEnd]} style={{ flex: 1, padding: 20, justifyContent: 'center' }}>
               <Text style={{ fontSize: 22, fontWeight: '800', color: COLORS.white, textAlign: 'center', marginBottom: 8 }}>
-                About STEM Society
+                About {currentSociety.charAt(0).toUpperCase() + currentSociety.slice(1)}
               </Text>
               <Text style={{ fontSize: 14.5, lineHeight: 20, color: '#E8F4FF', textAlign: 'center', fontWeight: '500' }}>
-                The <Text style={{ color: COLORS.highlight, fontWeight: 'bold', fontStyle: 'italic' }}>STEM Society</Text> at Fatima Jinnah Women University empowers women in STEM through innovation, workshops, and leadership.
+                The <Text style={{ color: COLORS.highlight, fontWeight: 'bold', fontStyle: 'italic' }}>{currentSociety.toUpperCase()} Society</Text> at Fatima Jinnah Women University empowers students through innovation and leadership.
               </Text>
             </LinearGradient>
           </ImageBackground>
         </Animated.View>
 
-        {/* Stats Row - All same style (Teal) */}
+        {/* Stats Row */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginVertical: 20 }}>
           {[
             { icon: 'people', value: memberCount, label: 'Members' },
@@ -227,27 +287,27 @@ export default function SocietyScreen() {
               <Text style={{ fontSize: 22, fontWeight: 'bold', color: COLORS.white, marginLeft: 12 }}>Your Voice Matters!</Text>
             </View>
 
-            <Text style={{ fontSize: 15, color: COLORS.lightBlue, textAlign: 'center', marginBottom: 20, lineHeight: 22 }}>
-              Cast your vote and help shape the future leadership of STEM Society.
-            </Text>
-
             <View style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 24, paddingVertical: 16, alignItems: 'center', marginBottom: 20 }}>
-              {/* Displaying static status/text instead of countdown hours */}
-              <Text style={{ fontSize: 25, fontWeight: 'bold', color: COLORS.white }}>{hoursLeft}</Text>
+              <Text style={{ fontSize: 25, fontWeight: 'bold', color: statusText === 'LIVE' ? COLORS.highlight : COLORS.white }}>
+                {statusText}
+              </Text>
               <Text style={{ fontSize: 14, color: COLORS.lightBlue, fontWeight: '600' }}>Election Status</Text>
             </View>
 
             <View style={{ gap: 12 }}>
-              {/* Cast Your Vote - Now White Background */}
-              <TouchableOpacity
-                onPress={() => router.push('/castVote')}
-                style={{ flex: 1, backgroundColor: COLORS.white, paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, elevation: 6 }}
-              >
-                <Ionicons name="checkmark-done-circle" size={24} color={COLORS.teal} />
-                <Text style={{ color: COLORS.teal, fontWeight: 'bold', fontSize: 16, marginLeft: 8 }}>Cast Your Vote</Text>
-              </TouchableOpacity>
+              {statusText === 'LIVE' && (
+                <TouchableOpacity
+                    onPress={() => router.push({
+                        pathname: '/castVote',
+                        params: { electionId: activeElectionId }
+                    })}
+                    style={{ flex: 1, backgroundColor: COLORS.white, paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, elevation: 6 }}
+                >
+                    <Ionicons name="checkmark-done-circle" size={24} color={COLORS.teal} />
+                    <Text style={{ color: COLORS.teal, fontWeight: 'bold', fontSize: 16, marginLeft: 8 }}>Cast Your Vote</Text>
+                </TouchableOpacity>
+              )}
 
-              {/* Meet Candidates */}
               <TouchableOpacity
                 onPress={() => router.push('/candidates')}
                 style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.2)', paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)' }}
@@ -259,7 +319,7 @@ export default function SocietyScreen() {
           </LinearGradient>
         </View>
 
-        {/* Become Candidate Button */}
+        {/* Become Candidate Button - Always Visible */}
         <TouchableOpacity onPress={openForm} style={{ marginHorizontal: 20, marginVertical: 10 }}>
           <LinearGradient colors={[COLORS.teal, COLORS.darkBlue]} style={{ padding: 18, borderRadius: 30, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
             <Ionicons name='person-add' size={26} color={COLORS.white} />
@@ -269,7 +329,7 @@ export default function SocietyScreen() {
 
       </ScrollView>
 
-      {/* Candidate Form Modal - unchanged */}
+      {/* Candidate Form Modal */}
       <Modal visible={showCandidateForm} transparent animationType="none">
         <Animated.View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', opacity: formFadeAnim }}>
           <TouchableOpacity style={{ flex: 1 }} onPress={closeForm} activeOpacity={1} />
@@ -283,7 +343,7 @@ export default function SocietyScreen() {
           }}>
             <ScrollView showsVerticalScrollIndicator={false}>
               <Text style={{ fontSize: 24, fontWeight: '800', color: COLORS.darkBlue, textAlign: 'center' }}>Candidate Application</Text>
-              <Text style={{ fontSize: 14, color: COLORS.textGray, textAlign: 'center', marginBottom: 20 }}>Apply for a position in STEM Society</Text>
+              <Text style={{ fontSize: 14, color: COLORS.textGray, textAlign: 'center', marginBottom: 20 }}>Apply for a position in {currentSociety.toUpperCase()}</Text>
 
               <TouchableOpacity onPress={pickImage} style={{ alignItems: 'center', marginBottom: 20 }}>
                 {form.photoUri ? (
@@ -297,7 +357,7 @@ export default function SocietyScreen() {
               </TouchableOpacity>
 
               <TextInput placeholder="Full Name" value={form.fullName} onChangeText={(t) => setForm({ ...form, fullName: t })} style={{ backgroundColor: COLORS.softGray, padding: 14, borderRadius: 20, marginBottom: 16, fontSize: 16, borderWidth: 1, borderColor: COLORS.borderGray }} />
-              <TextInput placeholder="Registration No (e.g. 2023-CS-001)" value={form.regNo} onChangeText={(t) => setForm({ ...form, regNo: t })} style={{ backgroundColor: COLORS.softGray, padding: 14, borderRadius: 20, marginBottom: 16, fontSize: 16, borderWidth: 1, borderColor: COLORS.borderGray }} />
+              {/* RegNo field removed */}
 
               <View style={{ backgroundColor: COLORS.softGray, borderRadius: 20, marginBottom: 16, borderWidth: 1, borderColor: COLORS.borderGray, overflow: 'hidden' }}>
                 <Picker selectedValue={form.position} onValueChange={(v) => setForm({ ...form, position: v })}>
@@ -325,7 +385,6 @@ export default function SocietyScreen() {
               </TouchableOpacity>
             </ScrollView>
           </Animated.View>
-            
         </Animated.View>
       </Modal>
     </View>
