@@ -8,7 +8,8 @@ import * as Sharing from 'expo-sharing';
 import { addDoc, collection, deleteDoc, doc, getDocs, onSnapshot, query, setDoc, Timestamp, updateDoc, where } from "firebase/firestore";
 import * as Papa from "papaparse";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Animated, FlatList, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Modal, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from "../firebase/config";
 
 // --- MANDATORY DEFAULT POSITIONS ---
@@ -91,7 +92,7 @@ const StatCard = ({ icon, number, label, detail, color = COLORS.teal }) => {
 
   return (
     <Animated.View style={{ opacity: fadeAnim }}>
-      <LinearGradient colors={[color + '20', COLORS.cardBg]} style={style.card}>
+      <LinearGradient colors={['#FFFFFF', '#F8FAFC']} style={style.card}>
         <View style={style.cardIconContainer}>
           <Ionicons name={icon} size={32} color={color} />
         </View>
@@ -931,14 +932,16 @@ const calculateResults = async (electionId) => {
       case "Dashboard":
         return (
           <ScrollView style={containerStyle} showsVerticalScrollIndicator={false}>
-            <Text style={style.sectionTitle}>📊 E-Voting System Overview</Text>
+            <Text style={style.sectionTitle}>E-Voting System Overview</Text>
             <View style={style.grid}>
-              {loading ? <ActivityIndicator size="large" color={COLORS.highlight} /> : (
+              {loading ? <ActivityIndicator size="large" color={COLORS.white} /> : (
                 <>
                   <StatCard icon="people" number={stats.totalUsers} label="Total Users" color={COLORS.teal} />
-                  <StatCard icon="checkbox" number={stats.pendingApplications} label="Pending Apps" detail={`${stats.pendingApplications} waiting`} color={COLORS.warning} />
-                  <StatCard icon="trophy" number={stats.totalCandidates} label="Candidates" color={COLORS.purple} />
-                  <StatCard icon="calendar" number={stats.activeElections} label="Active Elections" color={COLORS.success} />
+                  
+                  <StatCard icon="trophy" number={stats.totalCandidates} label="Candidates" color={COLORS.teal} />
+                  <StatCard icon="checkbox" number={stats.pendingApplications} label="Pending Apps" detail={`${stats.pendingApplications} waiting`} color={COLORS.teal} />
+                  <StatCard icon="calendar" number={stats.activeElections} label="Active Elections" color={COLORS.teal} />
+                  
                 </>
               )}
             </View>
@@ -1794,6 +1797,8 @@ const calculateResults = async (electionId) => {
 
   return (
     <LinearGradient colors={[COLORS.darkBlue, '#1c2e4f']} style={style.container}>
+      <StatusBar barStyle="light-content" />
+    <SafeAreaView style={{ flex: 1 }}>
       <View style={style.header}>
         <View>
           <Text style={style.title}>Admin Dashboard</Text>
@@ -1834,7 +1839,9 @@ const calculateResults = async (electionId) => {
           <Text style={style.loadingText}>Processing...</Text>
         </View>
       )}
+      </SafeAreaView>
     </LinearGradient>
+    
   );
 }
 
@@ -1846,9 +1853,8 @@ const style = StyleSheet.create({
     flexDirection: 'row', 
     justifyContent: 'space-between', 
     alignItems: 'center',
-    marginBottom: 15, 
     padding: 20, 
-    paddingTop: 60, 
+    paddingTop: 40, 
     backgroundColor: 'rgba(0,0,0,0.2)',
     borderBottomWidth: 1,
     borderBottomColor: COLORS.teal + '30'
@@ -1930,40 +1936,41 @@ const style = StyleSheet.create({
     justifyContent: "space-between", 
     marginBottom: 20 
   },
-  card: { 
-    padding: 18, 
-    borderRadius: 16, 
-    alignItems: "flex-start", 
-    marginVertical: 8, 
-    width: '48%', 
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.1)',
-    shadowColor: '#000', 
-    shadowOpacity: 0.3, 
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5
+  card: {
+    backgroundColor: '#FFFFFf',
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 20,
+    width: '100%',
+    
+    // Multi-layer shadow
+    shadowColor: '#007BA7',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 15,
+    elevation: 10,
+    borderColor: '#FFFFFF'
   },
   cardIconContainer: {
     marginBottom: 8
   },
   cardNumber: { 
     fontSize: 28, 
-    color: COLORS.white, 
+    color: COLORS.darkBlue, 
     fontWeight: "bold", 
     marginTop: 8,
     marginBottom: 4
   },
   cardLabel: { 
-    color: COLORS.lightBlue, 
+    color: COLORS.teal, 
     fontSize: 13,
     fontWeight: '500',
     opacity: 0.9
   },
   cardDetail: { 
-    color: COLORS.highlight, 
+    color: COLORS.teal, 
     fontSize: 11, 
-    marginTop: 4,
+    marginTop: -15,
     fontWeight: '600'
   },
   

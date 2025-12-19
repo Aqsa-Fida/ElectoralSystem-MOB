@@ -18,7 +18,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
 import { SOCIETY_POSITIONS } from '../../constants/positions';
 import { auth, db } from '../../firebase/config';

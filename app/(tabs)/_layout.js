@@ -69,23 +69,14 @@ export default function TabsLayout() {
         }}
       />
 
-      {/* Candidacy Hub – Only for candidates */}
-      <Tabs.Screen
-        name="candidatedashboard"
-        options={{
-          title: "My Campaign",
-          tabBarIcon: ({ color }) => <Ionicons name="megaphone" size={24} color={color} />,
-          href: showTab(['candidate']), 
-          headerTitle: "My Candidacy",
-        }}
-      />
+     
 
       {/* Vote Screen */}
       <Tabs.Screen
         name="VoterScreen"
         options={{
-          title: "Vote",
-          tabBarIcon: ({ color }) => <Ionicons name="checkmark-done-circle" size={26} color={color} />,
+          title: "Updates",
+          tabBarIcon: ({ color }) => <Ionicons name="notifications-sharp" size={26} color={color} />,
           headerTitle: "Cast Your Vote",
         }}
       />
@@ -94,11 +85,31 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="castVote"
         options={{
+          href: null,
           title: "CAST VOTE",
           tabBarIcon: ({ color }) => <MaterialIcons name="how-to-vote" size={26} color={color} />,
           headerTitle: "Cast Your Vote",
         }}
       />
+      <Tabs.Screen
+        name="results" 
+        options={{
+          title: "Results",
+          tabBarIcon: ({ color }) => <Ionicons name="stats-chart" size={26} color={color} />,
+          headerTitle: "Election Results",
+        }}
+      />
+       {/* Candidacy Hub – Only for candidates */}
+      <Tabs.Screen
+        name="candidatedashboard"
+        options={{
+          title: "Profile",
+          tabBarIcon: ({ color }) => <Ionicons name="person-circle" size={26} color={color} />,
+          href: showTab(['candidate']), 
+          headerTitle: "My Candidacy",
+        }}
+      />
+      
     </Tabs>
   );
 }

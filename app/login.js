@@ -10,19 +10,19 @@ import {
   ActivityIndicator,
   Alert,
   Dimensions,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 // --- Import both auth and db from your config ---
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from "../firebase/config";
-
 // --- THEME CONSTANTS (Matching Registration Page) ---
 const COLORS = {
   darkNavy: "#001D39",
@@ -314,7 +314,6 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.darkNavy} />
 
       {/* Background Gradient */}
       <LinearGradient
@@ -323,7 +322,7 @@ export default function LoginScreen() {
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-
+<SafeAreaView style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardView}
@@ -333,19 +332,23 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header Section */}
-          <View style={styles.header}>
-            <View style={styles.logoContainer}>
-              <LinearGradient
-                colors={[COLORS.skyBlue, COLORS.tealBlue]}
-                style={styles.logoGradient}
-              >
-                <Ionicons name="school-outline" size={32} color={COLORS.white} />
-              </LinearGradient>
-            </View>
-            <Text style={styles.headerTitle}>Welcome Back</Text>
-            <Text style={styles.headerSubtitle}>Sign in to your FJWU Account</Text>
-          </View>
+          {/* --- Header Section --- */}
+<View style={styles.header}>
+  <View style={styles.logoContainer}>
+    <LinearGradient
+      colors={[COLORS.white, COLORS.tealBlue]}
+      style={styles.logoGradient}
+    >
+      <Image
+        source={{ uri: 'https://www.fjwu.edu.pk/images_v2/fjwu_logo.png' }}
+        style={styles.logoImage}
+        resizeMode="contain"
+      />
+    </LinearGradient>
+  </View>
+  <Text style={styles.headerTitle}>Welcome Back</Text>
+  <Text style={styles.headerSubtitle}>Sign in to your Account</Text>
+</View>
 
           {/* Login Card */}
           <View style={styles.card}>
@@ -420,7 +423,7 @@ export default function LoginScreen() {
             {/* Divider */}
             <View style={styles.divider}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>New to FJWU?</Text>
+              <Text style={styles.dividerText}>Don't have an account?</Text>
               <View style={styles.dividerLine} />
             </View>
 
@@ -432,20 +435,10 @@ export default function LoginScreen() {
             >
               <Text style={styles.registerButtonText}>Create New Account</Text>
             </TouchableOpacity>
-          </View>
-
-          {/* Security Footer */}
-          <View style={styles.footer}>
-            <View style={styles.securityBadge}>
-              <Ionicons name="shield-checkmark" size={16} color={COLORS.paleBlue} />
-              <Text style={styles.securityText}>Secure Authentication</Text>
-            </View>
-            <Text style={styles.footerText}>
-              FJWU Election System • Protected & Verified
-            </Text>
-          </View>
+          </View> 
         </ScrollView>
       </KeyboardAvoidingView>
+      </SafeAreaView>
     </View>
   );
 }
@@ -461,7 +454,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 25,
-    paddingTop: 80,
+    paddingTop: 50,
     paddingBottom: 40,
   },
   header: {
@@ -477,12 +470,16 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   logoGradient: {
-    width: 80,
-    height: 80,
+    width: 80, // Slightly larger to fit the logo nicely
+    height: 90,
     borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
-    transform: [{ rotate: "45deg" }],
+    // REMOVED rotate: '45deg' here so the university logo is straight
+  },
+  logoImage: {
+    width: 65,  // Adjust size to fit inside the gradient box
+    height: 65,
   },
   headerTitle: {
     fontSize: 32,

@@ -1,10 +1,10 @@
 import { useRouter } from "expo-router";
 import {
-  ImageBackground,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
+    ImageBackground,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 // 1. Import the necessary hook from the context library
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,12 +49,14 @@ export default function WelcomeScreen() {
                     <View style={styles.buttonRow}>
                         
                         <TouchableOpacity
-                            style={[styles.button, styles.registerButton]}
-                            onPress={() => router.push(registerRoute)} 
-                        >
-                            <Text style={styles.buttonText}>Register</Text>
-                        </TouchableOpacity>
-
+    style={[styles.button, styles.registerButton]}
+    onPress={() => {
+        console.log("Navigating to:", registerRoute);
+        router.push(registerRoute);
+    }} 
+>
+    <Text style={styles.buttonText}>Register</Text>
+</TouchableOpacity>
                         <TouchableOpacity
                             style={[styles.button, styles.loginButton]}
                             onPress={() => router.push(loginRoute)} 

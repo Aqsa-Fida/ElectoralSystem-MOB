@@ -14,7 +14,8 @@ function AuthNavigator() {
   // Path checks
   const isCurrentlyOnRoot = segments.length === 1 && segments[0] === '';
   const isCurrentlyOnLogin = segments.includes('login');
-  
+  const isCurrentlyOnRegister = segments.includes('register'); // Add this
+  const isCurrentlyOnWelcome = segments.includes('welcomescreen'); // Add this
   // --- PUBLIC SCREENS EXCEPTION LIST ---
   // Screens anyone logged in can visit regardless of role
   const PUBLIC_SCREENS = ['candidates', 'candidateProfile', 'castVote'];
@@ -27,7 +28,7 @@ function AuthNavigator() {
 
     // 1. UNAUTHENTICATED -> Redirect to Welcome
     if (!isAuthenticated) {
-      if (!isCurrentlyOnRoot && !isCurrentlyOnLogin) {
+      if (!isCurrentlyOnRoot && !isCurrentlyOnLogin && !isCurrentlyOnRegister && !isCurrentlyOnWelcome) {
         router.replace("/welcomescreen"); 
       }
       return;
@@ -80,7 +81,7 @@ function AuthNavigator() {
       <Stack.Screen name="admindashboard" />
       <Stack.Screen name="welcomescreen" />
       <Stack.Screen name="login" />
-      
+      <Stack.Screen name="register" />
       {/* Dynamic Screens */}
       <Stack.Screen 
         name="candidates" 
