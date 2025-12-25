@@ -23,23 +23,41 @@ import {
 // --- Import both auth and db from your config ---
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from "../firebase/config";
-// --- THEME CONSTANTS (Matching Registration Page) ---
+
+// --- THEME CONSTANTS (Using your requested colors) ---
 const COLORS = {
-  darkNavy: "#001D39",
-  navy: "#0A4174",
-  steelBlue: "#49769F",
-  tealBlue: "#4E8EA2",
-  softTeal: "#6EA2B3",
-  skyBlue: "#7BBDE8",
-  paleBlue: "#BDD8E9",
+  navy: "#0A1833",
+  teal: "#007BA7",
   white: "#FFFFFF",
-  error: "#D32F2F",
-  inputBg: "#F8FAFC",
-  success: "#4CAF50",
-  lightGray: "#F5F5F5",
+  error: "#FF5252",
+  inputBg: "#F0F4F8",
+  textMain: "#1A202C",
+  textSub: "#718096",
+  border: "#E2E8F0",
 };
 
 const { width } = Dimensions.get("window");
+
+// --- HELPER: FRIENDLY ERROR MESSAGES ---
+const getFriendlyErrorMessage = (errorCode) => {
+  switch (errorCode) {
+    case "auth/invalid-email":
+      return "That email address doesn't look right. Please check for typos.";
+    case "auth/user-disabled":
+      return "This account has been disabled. Please contact support for help.";
+    case "auth/user-not-found":
+    case "auth/invalid-credential":
+      return "We couldn't find an account with those details. Please check your email or password.";
+    case "auth/wrong-password":
+      return "The password you entered is incorrect. Please try again.";
+    case "auth/too-many-requests":
+      return "Too many failed attempts. Please wait a moment and try again later.";
+    case "auth/network-request-failed":
+      return "It looks like you're offline. Please check your internet connection.";
+    default:
+      return "Something unexpected happened. Please try again.";
+  }
+};
 
 // --- REUSABLE INPUT COMPONENT ---
 const CustomInput = ({
@@ -59,20 +77,20 @@ const CustomInput = ({
     <View
       style={[
         styles.inputContainer,
-        isFocused && { borderColor: COLORS.navy, borderWidth: 1.5, backgroundColor: COLORS.white },
+        isFocused && { borderColor: COLORS.teal, borderWidth: 1.5, backgroundColor: COLORS.white },
         error && { borderColor: COLORS.error, borderWidth: 1 },
       ]}
     >
       <Ionicons
         name={icon}
         size={20}
-        color={error ? COLORS.error : isFocused ? COLORS.navy : COLORS.steelBlue}
+        color={error ? COLORS.error : isFocused ? COLORS.teal : COLORS.textSub}
         style={styles.inputIcon}
       />
       <TextInput
         style={styles.input}
         placeholder={placeholder}
-        placeholderTextColor={COLORS.steelBlue}
+        placeholderTextColor={COLORS.textSub}
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
@@ -133,7 +151,7 @@ export default function LoginScreen() {
     return valid;
   };
 
-  // --- UPDATED LOGIN HANDLER WITH ADMIN CHECK ---
+  // --- LOGIN HANDLER ---
   const handleLogin = async () => {
     if (!validateInputs()) {
       Alert.alert(
@@ -166,47 +184,19 @@ export default function LoginScreen() {
         
         // 3. Route based on user role
         if (userRole === "admin") {
-          // Redirect to Admin Dashboard
-          Alert.alert(
-            "Welcome Admin! 👑",
-            `Successfully logged in as Administrator`,
-            [
-              {
-                text: "Continue to Dashboard",
-                onPress: () => {
-                  router.replace("/admindashboard");
-                },
-              },
-            ]
-          );
-        } else if (userRole === "voter") {
-          // Redirect to Voter Dashboard
-          Alert.alert(
-            "Welcome Back! 👋",
-            `Successfully logged in as ${username}`,
-            [
-              {
-                text: "Continue",
-                onPress: () => {
-                  router.replace("/(tabs)/societyscreen");
-                },
-              },
-            ]
-          );
-        } else if (userRole === "candidate") {
-          // Redirect to Candidate Dashboard
-          Alert.alert(
-            "Welcome Candidate! 🎯",
-            `Successfully logged in as ${username}`,
-            [
-              {
-                text: "Continue",
-                onPress: () => {
-                  router.replace("/(tabs)/candidatedashboard");
-                },
-              },
-            ]
-          );
+          console.log("👑 Admin Login Successful");
+          router.replace("/admindashboard");
+        } 
+
+        else if (userRole === "voter") {
+          
+          console.log(`👋 Voter Login: ${username}`);
+          router.replace("/(tabs)/societyscreen");
+        } 
+
+        else if (userRole === "candidate") {
+          console.log(`✅ Candidate Login: ${username}`);
+          router.replace("/(tabs)/candidatedashboard");
         } else {
           // Unknown role - sign out and show error
           await auth.signOut();
@@ -226,39 +216,9 @@ export default function LoginScreen() {
       }
     } catch (error) {
       console.error("Login error:", error);
-
-      let errorMessage = "Something went wrong. Please try again.";
-
-      // Specific Firebase Auth error handling
-      switch (error.code) {
-        case "auth/invalid-email":
-          errorMessage = "The email address is invalid.";
-          setErrors((prev) => ({ ...prev, email: errorMessage }));
-          break;
-        case "auth/user-disabled":
-          errorMessage = "This account has been disabled. Please contact support.";
-          break;
-        case "auth/user-not-found":
-          errorMessage = "No account found with this email address.";
-          setErrors((prev) => ({ ...prev, email: errorMessage }));
-          break;
-        case "auth/wrong-password":
-          errorMessage = "Incorrect password. Please try again.";
-          setErrors((prev) => ({ ...prev, password: errorMessage }));
-          break;
-        case "auth/too-many-requests":
-          errorMessage = "Too many failed attempts. Please try again later.";
-          break;
-        case "auth/network-request-failed":
-          errorMessage = "Network error. Please check your internet connection.";
-          break;
-        default:
-          if (error.message) {
-            errorMessage = error.message;
-          }
-      }
-
-      Alert.alert("Login Failed", errorMessage, [{ text: "OK" }]);
+      // Use helper function for friendly message
+      const friendlyMsg = getFriendlyErrorMessage(error.code);
+      Alert.alert("Login Failed", friendlyMsg, [{ text: "OK" }]);
     } finally {
       setLoading(false);
     }
@@ -269,7 +229,7 @@ export default function LoginScreen() {
     if (!formData.email) {
       Alert.alert(
         "Email Required",
-        "Please enter your email address to reset password.",
+        "Please enter your email address so we can send you a reset link.",
         [{ text: "OK" }]
       );
       return;
@@ -290,16 +250,12 @@ export default function LoginScreen() {
               await sendPasswordResetEmail(auth, formData.email.trim().toLowerCase());
               Alert.alert(
                 "Check Your Email",
-                "Password reset instructions have been sent to your email address.",
+                "We've sent password reset instructions to your email address.",
                 [{ text: "OK" }]
               );
             } catch (error) {
-              console.error("Password reset error:", error);
-              Alert.alert(
-                "Error",
-                "Failed to send reset email. Please check your email address and try again.",
-                [{ text: "OK" }]
-              );
+              const friendlyMsg = getFriendlyErrorMessage(error.code);
+              Alert.alert("Error", friendlyMsg, [{ text: "OK" }]);
             }
           },
         },
@@ -315,129 +271,128 @@ export default function LoginScreen() {
   return (
     <View style={styles.container}>
 
-      {/* Background Gradient */}
+      {/* UPDATED Background Gradient */}
       <LinearGradient
-        colors={[COLORS.darkNavy, COLORS.navy, COLORS.steelBlue]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        colors={[COLORS.navy, COLORS.teal]} // Using your requested colors
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-<SafeAreaView style={{ flex: 1 }}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardView}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+      
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.keyboardView}
         >
-          {/* --- Header Section --- */}
-<View style={styles.header}>
-  <View style={styles.logoContainer}>
-    <LinearGradient
-      colors={[COLORS.white, COLORS.tealBlue]}
-      style={styles.logoGradient}
-    >
-      <Image
-        source={{ uri: 'https://www.fjwu.edu.pk/images_v2/fjwu_logo.png' }}
-        style={styles.logoImage}
-        resizeMode="contain"
-      />
-    </LinearGradient>
-  </View>
-  <Text style={styles.headerTitle}>Welcome Back</Text>
-  <Text style={styles.headerSubtitle}>Sign in to your Account</Text>
-</View>
-
-          {/* Login Card */}
-          <View style={styles.card}>
-            {/* Email Input */}
-            <CustomInput
-              icon="mail-outline"
-              placeholder="Email Address"
-              value={formData.email}
-              onChangeText={(t) => updateState("email", t)}
-              error={errors.email}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              onFocus={() => setFocusedField("email")}
-              isFocused={focusedField === "email"}
-              autoComplete="email"
-            />
-
-            {/* Password Input */}
-            <CustomInput
-              icon="lock-closed-outline"
-              placeholder="Password"
-              value={formData.password}
-              onChangeText={(t) => updateState("password", t)}
-              error={errors.password}
-              secureTextEntry={true}
-              onFocus={() => setFocusedField("password")}
-              isFocused={focusedField === "password"}
-              autoComplete="password"
-            />
-
-            {/* Remember Me & Forgot Password */}
-            <View style={styles.rememberForgotContainer}>
-              <TouchableOpacity 
-                style={styles.rememberMe}
-                onPress={() => setRememberMe(!rememberMe)}
-              >
-                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                  {rememberMe && <Ionicons name="checkmark" size={14} color={COLORS.white} />}
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* --- Header Section --- */}
+            <View style={styles.header}>
+              <View style={styles.logoContainer}>
+                {/* Clean white box for logo */}
+                <View style={styles.logoBox}>
+                  <Image
+                    source={{ uri: 'https://www.fjwu.edu.pk/images_v2/fjwu_logo.png' }}
+                    style={styles.logoImage}
+                    resizeMode="contain"
+                  />
                 </View>
-                <Text style={styles.rememberText}>Remember me</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={handleForgotPassword}>
-                <Text style={styles.forgotPassword}>Forgot Password?</Text>
-              </TouchableOpacity>
+              </View>
+              <Text style={styles.headerTitle}>Welcome Back</Text>
+              <Text style={styles.headerSubtitle}>Sign in to your account</Text>
             </View>
 
-            {/* Login Button */}
-            <TouchableOpacity
-              onPress={handleLogin}
-              disabled={loading}
-              activeOpacity={0.8}
-              style={styles.buttonWrapper}
-            >
-              <LinearGradient
-                colors={[COLORS.navy, COLORS.tealBlue]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.loginButton, loading && styles.buttonDisabled]}
-              >
-                {loading ? (
-                  <View style={styles.loadingContainer}>
-                    <ActivityIndicator color={COLORS.white} size="small" />
-                    <Text style={styles.loadingText}>Signing In...</Text>
+            {/* Login Card */}
+            <View style={styles.card}>
+              {/* Email Input */}
+              <CustomInput
+                icon="mail-outline"
+                placeholder="Email Address"
+                value={formData.email}
+                onChangeText={(t) => updateState("email", t)}
+                error={errors.email}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                onFocus={() => setFocusedField("email")}
+                isFocused={focusedField === "email"}
+                autoComplete="email"
+              />
+
+              {/* Password Input */}
+              <CustomInput
+                icon="lock-closed-outline"
+                placeholder="Password"
+                value={formData.password}
+                onChangeText={(t) => updateState("password", t)}
+                error={errors.password}
+                secureTextEntry={true}
+                onFocus={() => setFocusedField("password")}
+                isFocused={focusedField === "password"}
+                autoComplete="password"
+              />
+
+              {/* Remember Me & Forgot Password */}
+              <View style={styles.rememberForgotContainer}>
+                <TouchableOpacity 
+                  style={styles.rememberMe}
+                  onPress={() => setRememberMe(!rememberMe)}
+                >
+                  <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+                    {rememberMe && <Ionicons name="checkmark" size={14} color={COLORS.white} />}
                   </View>
-                ) : (
-                  <Text style={styles.loginButtonText}>Sign In</Text>
-                )}
-              </LinearGradient>
-            </TouchableOpacity>
+                  <Text style={styles.rememberText}>Remember me</Text>
+                </TouchableOpacity>
 
-            {/* Divider */}
-            <View style={styles.divider}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>Don't have an account?</Text>
-              <View style={styles.dividerLine} />
-            </View>
+                <TouchableOpacity onPress={handleForgotPassword}>
+                  <Text style={styles.forgotPassword}>Forgot Password?</Text>
+                </TouchableOpacity>
+              </View>
 
-            {/* Register Button */}
-            <TouchableOpacity
-              onPress={handleNavigateToRegister}
-              style={styles.registerButton}
-              disabled={loading}
-            >
-              <Text style={styles.registerButtonText}>Create New Account</Text>
-            </TouchableOpacity>
-          </View> 
-        </ScrollView>
-      </KeyboardAvoidingView>
+              {/* Login Button */}
+              <TouchableOpacity
+                onPress={handleLogin}
+                disabled={loading}
+                activeOpacity={0.8}
+                style={styles.buttonWrapper}
+              >
+                <LinearGradient
+                  colors={[COLORS.navy, COLORS.teal]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.loginButton, loading && styles.buttonDisabled]}
+                >
+                  {loading ? (
+                    <View style={styles.loadingContainer}>
+                      <ActivityIndicator color={COLORS.white} size="small" />
+                      <Text style={styles.loadingText}>Signing In...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.loginButtonText}>Sign In</Text>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* Divider */}
+              <View style={styles.divider}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>Don't have an account?</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              {/* Register Button */}
+              <TouchableOpacity
+                onPress={handleNavigateToRegister}
+                style={styles.registerButton}
+                disabled={loading}
+              >
+                <Text style={styles.registerButtonText}>Create New Account</Text>
+              </TouchableOpacity>
+            </View> 
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -453,36 +408,38 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 25,
-    paddingTop: 50,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingTop: 40,
+    paddingBottom: 30,
+    justifyContent: 'center',
   },
   header: {
     alignItems: "center",
-    marginBottom: 40,
+    marginBottom: 30,
   },
   logoContainer: {
     marginBottom: 20,
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 8,
   },
-  logoGradient: {
-    width: 80, // Slightly larger to fit the logo nicely
+  logoBox: {
+    width: 90,
     height: 90,
-    borderRadius: 20,
+    borderRadius: 22,
+    backgroundColor: COLORS.white,
     justifyContent: "center",
     alignItems: "center",
-    // REMOVED rotate: '45deg' here so the university logo is straight
+    padding: 10,
   },
   logoImage: {
-    width: 65,  // Adjust size to fit inside the gradient box
-    height: 65,
+    width: "80%",
+    height: "80%",
   },
   headerTitle: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: "bold",
     color: COLORS.white,
     letterSpacing: 0.5,
@@ -490,56 +447,55 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: {
     fontSize: 16,
-    color: COLORS.paleBlue,
-    marginTop: 8,
+    color: "rgba(255,255,255,0.8)",
+    marginTop: 5,
     textAlign: "center",
   },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 24,
-    padding: 30,
+    padding: 25,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.1,
     shadowRadius: 20,
-    elevation: 15,
+    elevation: 5,
   },
   inputWrapper: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   inputContainer: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: COLORS.inputBg,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: COLORS.paleBlue,
-    height: 58,
-    paddingHorizontal: 18,
+    borderColor: COLORS.border,
+    height: 56,
+    paddingHorizontal: 16,
   },
   inputIcon: {
     marginRight: 12,
   },
   input: {
     flex: 1,
-    color: COLORS.darkNavy,
+    color: COLORS.textMain,
     fontSize: 16,
     height: "100%",
-    fontWeight: "500",
   },
   errorText: {
     color: COLORS.error,
     fontSize: 12,
-    marginTop: 6,
-    marginLeft: 8,
+    marginTop: 4,
+    marginLeft: 4,
     fontWeight: "500",
   },
   rememberForgotContainer: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 25,
-    marginTop: 5,
+    marginBottom: 24,
+    marginTop: 4,
   },
   rememberMe: {
     flexDirection: "row",
@@ -550,37 +506,35 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 6,
     borderWidth: 2,
-    borderColor: COLORS.tealBlue,
-    marginRight: 10,
+    borderColor: COLORS.textSub,
+    marginRight: 8,
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: COLORS.white,
   },
   checkboxChecked: {
-    backgroundColor: COLORS.tealBlue,
-    borderColor: COLORS.tealBlue,
+    backgroundColor: COLORS.teal,
+    borderColor: COLORS.teal,
   },
   rememberText: {
-    color: COLORS.steelBlue,
+    color: COLORS.textSub,
     fontSize: 14,
-    fontWeight: "500",
   },
   forgotPassword: {
-    color: COLORS.tealBlue,
+    color: COLORS.teal,
     fontSize: 14,
     fontWeight: "600",
-    textDecorationLine: "underline",
   },
   buttonWrapper: {
-    shadowColor: COLORS.navy,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 8,
+    shadowColor: COLORS.teal,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
   },
   loginButton: {
-    borderRadius: 14,
-    height: 58,
+    borderRadius: 12,
+    height: 56,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -606,56 +560,30 @@ const styles = StyleSheet.create({
   divider: {
     flexDirection: "row",
     alignItems: "center",
-    marginVertical: 25,
+    marginVertical: 24,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: COLORS.paleBlue,
+    backgroundColor: COLORS.border,
   },
   dividerText: {
-    paddingHorizontal: 15,
-    color: COLORS.steelBlue,
-    fontSize: 14,
+    paddingHorizontal: 12,
+    color: COLORS.textSub,
+    fontSize: 13,
     fontWeight: "500",
   },
   registerButton: {
-    borderWidth: 2,
-    borderColor: COLORS.tealBlue,
-    borderRadius: 14,
-    paddingVertical: 15,
+    borderWidth: 1.5,
+    borderColor: COLORS.teal,
+    borderRadius: 12,
+    paddingVertical: 14,
     alignItems: "center",
     backgroundColor: "transparent",
   },
   registerButtonText: {
-    color: COLORS.tealBlue,
+    color: COLORS.teal,
     fontSize: 16,
     fontWeight: "bold",
-    letterSpacing: 0.3,
-  },
-  footer: {
-    alignItems: "center",
-    marginTop: 30,
-  },
-  securityBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 10,
-  },
-  securityText: {
-    color: COLORS.paleBlue,
-    fontSize: 12,
-    fontWeight: "500",
-    marginLeft: 6,
-  },
-  footerText: {
-    color: COLORS.paleBlue,
-    fontSize: 11,
-    opacity: 0.8,
-    textAlign: "center",
   },
 });

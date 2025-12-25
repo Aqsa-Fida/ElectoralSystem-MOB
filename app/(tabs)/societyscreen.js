@@ -4,17 +4,19 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { onAuthStateChanged } from 'firebase/auth';
-import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore'; // Re-added query/where for users
+import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  Dimensions,
   Image,
   ImageBackground,
   Modal,
   ScrollView,
   StatusBar,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -23,21 +25,22 @@ import {
 import { SOCIETY_POSITIONS } from '../../constants/positions';
 import { auth, db } from '../../firebase/config';
 
+const { width, height } = Dimensions.get('window');
+
+// --- THEME CONFIGURATION ---
+const THEME_GRADIENT = ['#0A1833', '#007BA7']; 
 const COLORS = {
-  darkBlue: '#0A1833',
+  navy: '#0A1833',
   teal: '#007BA7',
-  lightBlue: '#C6E5FF',
+  tealLight: 'rgba(0, 123, 167, 0.15)',
   white: '#FFFFFF',
-  softGray: '#f8fafc',
-  gray: '#f5f5f5',
-  borderGray: '#E5E9F0',
-  textGray: '#8E9AAF',
-  highlight: '#00D4FF',
-  overlay: 'rgba(10,24,51,0.92)',
-  overlayEnd: 'rgba(0,123,167,0.88)',
+  bg: '#F8FAFC',
+  textDark: '#1E293B',
+  textGray: '#64748B',
+  border: '#E2E8F0',
+  success: '#10B981', // Only for Live status dot
 };
 
-// Helper for case-insensitive matching
 const isMatch = (str1, str2) => {
     if (!str1 || !str2) return false;
     return str1.trim().toLowerCase() === str2.trim().toLowerCase();
@@ -46,8 +49,7 @@ const isMatch = (str1, str2) => {
 export default function SocietyScreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
-  const formFadeAnim = useRef(new Animated.Value(0)).current;
-  const formSlideAnim = useRef(new Animated.Value(400)).current;
+  const formSlide = useRef(new Animated.Value(height)).current;
 
   // --- STATE ---
   const [currentSociety, setCurrentSociety] = useState('stem'); 
@@ -57,144 +59,132 @@ export default function SocietyScreen() {
   const [candidatesCount, setCandidatesCount] = useState('...');
   const [activeElectionId, setActiveElectionId] = useState(null);
   
+  // Logic State
+  const [isUserCandidate, setIsUserCandidate] = useState(true); 
   const [showCandidateForm, setShowCandidateForm] = useState(false);
   const [uploading, setUploading] = useState(false);
-
+  
   const [form, setForm] = useState({ fullName: '', position: '', manifesto: '', photoUri: null });
 
   useEffect(() => {
     const fetchSocietyData = async (user) => {
       try {
-        console.log("🔄 STARTING CROSS-REFERENCE FETCH...");
+        let isCandidate = false;
 
-        // 1. Get Logged-in User's Society
+        // 1. Get Logged-in User Info & Check Role
         let rawSociety = 'stem'; 
         const userDoc = await getDoc(doc(db, 'users', user.uid));
-        if (userDoc.exists() && userDoc.data().society) {
-          rawSociety = userDoc.data().society;
+        
+        if (userDoc.exists()) {
+            const uData = userDoc.data();
+            if (uData.society) rawSociety = uData.society;
+            
+            // ROLE CHECK
+            if (uData.role === 'candidate') {
+                isCandidate = true;
+            }
         }
         const userSociety = rawSociety.trim().toLowerCase(); 
         setCurrentSociety(userSociety);
-        console.log(`📍 Society: '${userSociety}'`);
 
-        // 2. Fetch ALL Users in this Society (To filter candidates later)
-        // This is the "Source of Truth" for who belongs to 'stem'
+        // 2. Fetch Members 
         const usersRef = collection(db, 'users');
         const usersQuery = query(usersRef, where('society', '==', userSociety));
         const usersSnap = await getDocs(usersQuery);
-        
-        // Create a Set of valid User IDs for this society
         const validUserIds = new Set();
         usersSnap.forEach(doc => validUserIds.add(doc.id));
         setMemberCount(usersSnap.size);
-        console.log(`👥 Found ${usersSnap.size} members in ${userSociety}`);
 
-        // 3. Fetch Elections (Filter by society string in JS)
+        // 3. Double Check Applications/Candidates Collections
+        if (!isCandidate) {
+            const appQuery = query(collection(db, 'candidateApplications'), where('uid', '==', user.uid));
+            const appSnap = await getDocs(appQuery);
+            
+            const candQuery = query(collection(db, 'candidates'), where('uid', '==', user.uid));
+            const candSnap = await getDocs(candQuery);
+
+            if (!appSnap.empty || !candSnap.empty) {
+                isCandidate = true;
+            }
+        }
+        
+        setIsUserCandidate(isCandidate); 
+
+        // 4. Fetch Elections
         const electionsSnap = await getDocs(collection(db, 'elections'));
         const matchingElections = electionsSnap.docs
             .map(d => ({ id: d.id, ...d.data() }))
             .filter(e => isMatch(e.society, userSociety));
 
-        // Sort Elections
         matchingElections.sort((a, b) => {
              if (a.status === 'active' && b.status !== 'active') return -1;
              if (b.status === 'active' && a.status !== 'active') return 1;
-             const dateA = a.startDate?.toDate ? a.startDate.toDate() : new Date(0);
-             const dateB = b.startDate?.toDate ? b.startDate.toDate() : new Date(0);
-             return dateB - dateA; 
+             return 0;
         });
 
-        // Determine Status
-        let currentStatus = 'NO ELECTION';
         let targetElection = null;
-
         if (matchingElections.length > 0) {
             targetElection = matchingElections[0];
             setActiveElectionId(targetElection.id);
-            
-            if (targetElection.status === 'active') currentStatus = 'LIVE';
-            else if (targetElection.status === 'ended') currentStatus = 'ENDED';
-            else currentStatus = (targetElection.status || 'UPCOMING').toUpperCase();
-            
-            console.log(`🗳️ Election ID: ${targetElection.id} | Status: ${currentStatus}`);
+            if (targetElection.status === 'active') setStatusText('LIVE');
+            else if (targetElection.status === 'ended') setStatusText('ENDED');
+            else setStatusText('UPCOMING');
+        } else {
+            setStatusText('NO ELECTION');
         }
-        setStatusText(currentStatus);
 
-        // 4. Fetch Candidates & Cross-Reference with Users
-        const candidatesSnap = await getDocs(collection(db, 'candidates'));
-        
-        const validCandidates = candidatesSnap.docs.filter(doc => {
-            const data = doc.data();
-            // Candidate must be approved
-            if (!data.approvedAt) return false;
-
-            // CHECK: Is this candidate's ID inside the 'validUserIds' set?
-            // We check doc.id (often matches uid) AND data.userId (if stored explicitly)
-            const isMemberOfSociety = validUserIds.has(doc.id) || (data.userId && validUserIds.has(data.userId));
-            
-            return isMemberOfSociety;
+        // 5. Global Candidate Count
+        const allCandidates = await getDocs(collection(db, 'candidates'));
+        const validCands = allCandidates.docs.filter(d => {
+            const data = d.data();
+            return data.approvedAt && (validUserIds.has(d.id) || (data.userId && validUserIds.has(data.userId)));
         });
+        setCandidatesCount(validCands.length);
 
-        setCandidatesCount(validCandidates.length);
-        console.log(`✅ Verified Candidates (in ${userSociety}): ${validCandidates.length}`);
-
-        // 5. Fetch Votes
+        // 6. Votes
         const votesSnap = await getDocs(collection(db, 'votes'));
-        
         if (targetElection) {
-            const validVotes = votesSnap.docs.filter(doc => {
-                const vData = doc.data();
-                return vData.electionId && vData.electionId.trim() === targetElection.id.trim();
-            });
-            console.log(`🗳️ Votes Cast: ${validVotes.length}`);
+            const validVotes = votesSnap.docs.filter(d => d.data().electionId === targetElection.id);
             setVotesCast(validVotes.length);
         } else {
             setVotesCast(0);
         }
 
+        // Animation
+        Animated.parallel([
+            Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+            Animated.spring(slideAnim, { toValue: 0, friction: 6, useNativeDriver: true })
+        ]).start();
+
       } catch (err) {
-        console.error("❌ CRITICAL ERROR:", err);
+        console.error("Error:", err);
       }
     };
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) fetchSocietyData(user);
     });
-
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 800, useNativeDriver: true }),
-    ]).start();
-
     return () => unsubscribe();
   }, []);
 
-  // --- UI Handlers ---
+  // --- Handlers ---
   const openForm = () => {
     setShowCandidateForm(true);
-    Animated.parallel([
-      Animated.timing(formFadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      Animated.spring(formSlideAnim, { toValue: 0, friction: 8, useNativeDriver: true }),
-    ]).start();
+    Animated.spring(formSlide, { toValue: 0, useNativeDriver: true }).start();
   };
 
   const closeForm = () => {
-    Animated.parallel([
-      Animated.timing(formFadeAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
-      Animated.timing(formSlideAnim, { toValue: 400, duration: 300, useNativeDriver: true }),
-    ]).start(() => setShowCandidateForm(false));
+    Animated.timing(formSlide, { toValue: height, duration: 300, useNativeDriver: true }).start(() => setShowCandidateForm(false));
   };
 
   const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: true, aspect: [1, 1], quality: 0.8,
-    });
+    const result = await ImagePicker.launchImageLibraryAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.8 });
     if (!result.canceled) setForm({ ...form, photoUri: result.assets[0].uri });
   };
 
   const submitApplication = async () => {
     if (!form.fullName || !form.position || !form.manifesto || !form.photoUri) {
-      Alert.alert("Missing Info", "Please fill all fields and upload a photo.");
+      Alert.alert("Required", "Please fill all fields and upload a photo.");
       return;
     }
     setUploading(true);
@@ -211,182 +201,327 @@ export default function SocietyScreen() {
         status: "pending",
         appliedAt: serverTimestamp(),
       });
-      Alert.alert("Success", "Application submitted.", [{ text: "OK", onPress: closeForm }]);
+      setIsUserCandidate(true); 
+      Alert.alert("Application Sent", "Your application is under review.", [{ text: "OK", onPress: closeForm }]);
     } catch (error) {
-      Alert.alert("Error", "Failed to submit.");
+      Alert.alert("Error", "Could not submit application.");
     } finally {
       setUploading(false);
     }
   };
 
+  const STEM_GOALS = [
+    { title: "Innovation", icon: "hardware-chip", desc: "Building the future tech." },
+    { title: "Research", icon: "flask", desc: "Scientific excellence." },
+    { title: "Empowerment", icon: "people", desc: "Women in STEM leaders." },
+    { title: "Workshops", icon: "construct", desc: "Practical skill building." },
+  ];
+
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.gray }}>
-      <StatusBar backgroundColor={COLORS.darkBlue} barStyle="light-content" />
-      <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
-
-        {/* Hero Banner */}
-        <ImageBackground
-          source={{ uri: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=1200&q=80' }}
-          style={{ width: '100%', height: 280 }}
-          imageStyle={{ borderBottomLeftRadius: 50, borderBottomRightRadius: 50 }}
-        >
-          <LinearGradient colors={['rgba(10,24,51,0.8)', 'rgba(0,123,167,0.7)']} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', borderBottomLeftRadius: 50, borderBottomRightRadius: 50 }}>
-            <Image
-              source={{ uri: 'https://cdn.moawin.pk/images/branches/2025/01/16/54854645646564_4zRfK.png' }}
-              style={{ width: 90, height: 90, borderRadius: 45, borderWidth: 4, borderColor: COLORS.white, marginBottom: 12 }}
-            />
-            <Text style={{ fontSize: 30, fontWeight: 'bold', color: COLORS.white, textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.4)', textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 8 }}>
-              {currentSociety.toUpperCase()} SOCIETY
-            </Text>
-            <Text style={{ fontSize: 15, color: COLORS.lightBlue, marginTop: 6, letterSpacing: 1.2, fontWeight: '600' }}>
-              Innovate · Create · Elevate
-            </Text>
-          </LinearGradient>
-        </ImageBackground>
-
-        {/* About Card */}
-        <Animated.View style={[{ marginHorizontal: 20, marginTop: -40, marginBottom: 5, borderRadius: 32, overflow: 'hidden', shadowColor: COLORS.teal, shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.35, shadowRadius: 25, elevation: 20 }, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
-          <ImageBackground
-            source={{ uri: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&q=80' }}
-            style={{ width: '100%', height: 180 }}
-            imageStyle={{ borderRadius: 32 }}
-          >
-            <LinearGradient colors={[COLORS.overlay, COLORS.overlayEnd]} style={{ flex: 1, padding: 20, justifyContent: 'center' }}>
-              <Text style={{ fontSize: 22, fontWeight: '800', color: COLORS.white, textAlign: 'center', marginBottom: 8 }}>
-                About {currentSociety.charAt(0).toUpperCase() + currentSociety.slice(1)}
-              </Text>
-              <Text style={{ fontSize: 14.5, lineHeight: 20, color: '#E8F4FF', textAlign: 'center', fontWeight: '500' }}>
-                The <Text style={{ color: COLORS.highlight, fontWeight: 'bold', fontStyle: 'italic' }}>{currentSociety.toUpperCase()} Society</Text> at Fatima Jinnah Women University empowers students through innovation and leadership.
-              </Text>
-            </LinearGradient>
-          </ImageBackground>
-        </Animated.View>
-
-        {/* Stats Row */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginVertical: 20 }}>
-          {[
-            { icon: 'people', value: memberCount, label: 'Members' },
-            { icon: 'person-add', value: candidatesCount, label: 'Candidates' },
-            { icon: 'checkmark-done-circle', value: votesCast, label: 'Votes Cast' },
-          ].map((stat, i) => (
-            <View key={i} style={{ alignItems: 'center' }}>
-              <LinearGradient colors={[COLORS.teal, COLORS.darkBlue]} style={{ width: 86, height: 86, borderRadius: 43, justifyContent: 'center', alignItems: 'center', marginBottom: 10 }}>
-                <Ionicons name={stat.icon} size={38} color={COLORS.white} />
-              </LinearGradient>
-              <Text style={{ fontSize: 26, fontWeight: 'bold', color: COLORS.darkBlue }}>{stat.value}</Text>
-              <Text style={{ fontSize: 12, color: COLORS.darkBlue, fontWeight: '600', marginTop: 4 }}>{stat.label}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Election Card */}
-        <View style={{ marginHorizontal: 20, marginVertical: 20 }}>
-          <LinearGradient colors={[COLORS.darkBlue, COLORS.teal]} style={{ borderRadius: 32, padding: 24 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
-              <Ionicons name="heart-circle" size={40} color={COLORS.white} />
-              <Text style={{ fontSize: 22, fontWeight: 'bold', color: COLORS.white, marginLeft: 12 }}>Your Voice Matters!</Text>
-            </View>
-
-            <View style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 24, paddingVertical: 16, alignItems: 'center', marginBottom: 20 }}>
-              <Text style={{ fontSize: 25, fontWeight: 'bold', color: statusText === 'LIVE' ? COLORS.highlight : COLORS.white }}>
-                {statusText}
-              </Text>
-              <Text style={{ fontSize: 14, color: COLORS.lightBlue, fontWeight: '600' }}>Election Status</Text>
-            </View>
-
-            <View style={{ gap: 12 }}>
-              {statusText === 'LIVE' && (
-                <TouchableOpacity
-                    onPress={() => router.push({
-                        pathname: '/castVote',
-                        params: { electionId: activeElectionId }
-                    })}
-                    style={{ flex: 1, backgroundColor: COLORS.white, paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, elevation: 6 }}
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+        
+        {/* --- 1. IMMERSIVE HERO WITH COMPACT HUD --- */}
+        <View style={styles.heroContainer}>
+            <ImageBackground 
+                source={{ uri: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=1200&q=80' }} 
+                style={styles.heroImage}
+            >
+                {/* Gradient Overlay */}
+                <LinearGradient 
+                    colors={['rgba(10, 24, 51, 0.85)', 'rgba(10, 82, 108, 0.85)']} 
+                    style={styles.heroGradient}
                 >
-                    <Ionicons name="checkmark-done-circle" size={24} color={COLORS.teal} />
-                    <Text style={{ color: COLORS.teal, fontWeight: 'bold', fontSize: 16, marginLeft: 8 }}>Cast Your Vote</Text>
-                </TouchableOpacity>
-              )}
+                    <Animated.View style={[styles.heroContent, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
+                       <Image 
+  /* Use 'require' with the relative path to your assets folder. 
+     The path '../' moves up one folder level. Adjust as needed 
+     depending on where your screen file is located.
+  */
+  source={require('../../assets/images/society_logo.png')} 
+  style={{ 
+    width: 90, 
+    height: 90, 
+    borderRadius: 45 
+  }} 
+/>
+                        <View style={styles.heroTextContainer}>
+                            <Text style={styles.societyName}>{currentSociety.toUpperCase()} SOCIETY</Text>
+                            <Text style={styles.societyMotto}>INNOVATE · CREATE · ELEVATE</Text>
+                        </View>
+                    </Animated.View>
 
-              <TouchableOpacity
-                onPress={() => router.push('/candidates')}
-                style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.2)', paddingVertical: 14, borderRadius: 28, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.4)' }}
-              >
-                <Ionicons name="people-circle" size={24} color={COLORS.white} />
-                <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 16, marginLeft: 8 }}>Meet Candidates</Text>
-              </TouchableOpacity>
-            </View>
-          </LinearGradient>
+                    {/* NEW: SMALLER HUD STATS (No Green/Orange) */}
+                    <View style={styles.hudContainer}>
+                        <View style={styles.hudItem}>
+                            <Ionicons name="people" size={16} color={COLORS.white} />
+                            <Text style={styles.hudValue}>{memberCount}</Text>
+                            <Text style={styles.hudLabel}>MEMBERS</Text>
+                        </View>
+                        <View style={styles.hudDivider} />
+                        <View style={styles.hudItem}>
+                            <Ionicons name="person-add" size={16} color={COLORS.white} />
+                            <Text style={styles.hudValue}>{candidatesCount}</Text>
+                            <Text style={styles.hudLabel}>CANDIDATES</Text>
+                        </View>
+                        <View style={styles.hudDivider} />
+                        <View style={styles.hudItem}>
+                            <Ionicons name="checkmark-circle" size={16} color={COLORS.white} />
+                            <Text style={styles.hudValue}>{votesCast}</Text>
+                            <Text style={styles.hudLabel}>VOTES</Text>
+                        </View>
+                    </View>
+                </LinearGradient>
+            </ImageBackground>
         </View>
 
-        {/* Become Candidate Button - Always Visible */}
-        <TouchableOpacity onPress={openForm} style={{ marginHorizontal: 20, marginVertical: 10 }}>
-          <LinearGradient colors={[COLORS.teal, COLORS.darkBlue]} style={{ padding: 18, borderRadius: 30, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
-            <Ionicons name='person-add' size={26} color={COLORS.white} />
-            <Text style={{ color: COLORS.white, fontSize: 18, fontWeight: 'bold', marginLeft: 12 }}>Become a Candidate</Text>
-          </LinearGradient>
-        </TouchableOpacity>
+        {/* --- 2. ABOUT US (Moved Up & Redesigned) --- */}
+        <View style={styles.sectionContainer}>
+            <View style={styles.aboutWrapper}>
+                <View style={styles.accentBar} />
+                <View style={styles.aboutContent}>
+                    <View style={styles.aboutHeaderRow}>
+                        <Text style={styles.aboutTitle}>About Us</Text>
+                        <Ionicons name="sparkles" size={18} color={COLORS.teal} />
+                    </View>
+                    <Text style={styles.aboutText}>
+                        The <Text style={{color: COLORS.teal, fontWeight: '700'}}>STEM Society</Text> at Fatima Jinnah Women University empowers students through innovation, research, and leadership excellence.
+                    </Text>
+                </View>
+            </View>
+        </View>
+
+        {/* --- 3. COMMAND CENTER (Election Status) --- */}
+        <View style={styles.sectionContainer}>
+            <LinearGradient 
+                colors={THEME_GRADIENT} 
+                start={{x: 0, y: 0}} end={{x: 1, y: 1}} 
+                style={styles.commandCard}
+            >
+                <View style={styles.commandHeader}>
+                    <View>
+                        <Text style={styles.commandTitle}>ELECTION STATUS</Text>
+                        <Text style={styles.commandSub}>Fatima Jinnah Women University</Text>
+                    </View>
+                    <View style={[styles.pulseTag, { borderColor: statusText === 'LIVE' ? COLORS.success : '#94A3B8' }]}>
+                        <View style={[styles.pulseDot, { backgroundColor: statusText === 'LIVE' ? COLORS.success : '#94A3B8' }]} />
+                        <Text style={styles.pulseText}>{statusText}</Text>
+                    </View>
+                </View>
+
+                <View style={styles.commandActions}>
+                    {statusText === 'LIVE' && (
+                        <TouchableOpacity 
+                            onPress={() => router.push({ pathname: '/castVote', params: { electionId: activeElectionId } })}
+                            style={styles.actionBtnPrimary}
+                        >
+                            <Text style={styles.btnTextPrimary}>VOTE NOW</Text>
+                            <Ionicons name="arrow-forward-circle" size={22} color={COLORS.navy} />
+                        </TouchableOpacity>
+                    )}
+                    <TouchableOpacity 
+                        onPress={() => router.push('/candidates')}
+                        style={[styles.actionBtnSecondary, statusText !== 'LIVE' && { flex: 1 }]}
+                    >
+                        <Text style={styles.btnTextSecondary}>VIEW CANDIDATES</Text>
+                    </TouchableOpacity>
+                </View>
+            </LinearGradient>
+        </View>
+
+        {/* --- 4. APPLY BANNER (CONDITIONAL) --- */}
+        {!isUserCandidate && (
+            <TouchableOpacity onPress={openForm} activeOpacity={0.9} style={styles.sectionContainer}>
+                <LinearGradient colors={[COLORS.white, '#E0F7FA']} style={styles.applyBanner}>
+                    <View style={styles.applyLeft}>
+                        <LinearGradient colors={THEME_GRADIENT} style={styles.iconBox}>
+                            <Ionicons name="megaphone" size={24} color={COLORS.white} />
+                        </LinearGradient>
+                        <View>
+                            <Text style={styles.applyTitle}>Step Up & Lead</Text>
+                            <Text style={styles.applySub}>Become a candidate today.</Text>
+                        </View>
+                    </View>
+                    <Ionicons name="chevron-forward" size={24} color={COLORS.navy} />
+                </LinearGradient>
+            </TouchableOpacity>
+        )}
+
+        {/* --- 5. GOALS GRID --- */}
+        <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>Our Goals</Text>
+            <View style={styles.gridContainer}>
+                {STEM_GOALS.map((goal, i) => (
+                    <View key={i} style={styles.gridCard}>
+                        <LinearGradient colors={THEME_GRADIENT} style={styles.gridIcon}>
+                            <Ionicons name={goal.icon} size={22} color={COLORS.white} />
+                        </LinearGradient>
+                        <Text style={styles.gridTitle}>{goal.title}</Text>
+                        <Text style={styles.gridDesc}>{goal.desc}</Text>
+                    </View>
+                ))}
+            </View>
+        </View>
 
       </ScrollView>
 
-      {/* Candidate Form Modal */}
+      {/* --- FORM MODAL --- */}
       <Modal visible={showCandidateForm} transparent animationType="none">
-        <Animated.View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', opacity: formFadeAnim }}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={closeForm} activeOpacity={1} />
-          <Animated.View style={{
-            position: 'absolute', bottom: 0, left: 0, right: 0,
-            backgroundColor: COLORS.white,
-            borderTopLeftRadius: 40,
-            borderTopRightRadius: 40,
-            padding: 24,
-            transform: [{ translateY: formSlideAnim }]
-          }}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={{ fontSize: 24, fontWeight: '800', color: COLORS.darkBlue, textAlign: 'center' }}>Candidate Application</Text>
-              <Text style={{ fontSize: 14, color: COLORS.textGray, textAlign: 'center', marginBottom: 20 }}>Apply for a position in {currentSociety.toUpperCase()}</Text>
+        <View style={styles.modalBackdrop}>
+            <TouchableOpacity style={styles.modalDismiss} onPress={closeForm} />
+            <Animated.View style={[styles.modalSheet, { transform: [{ translateY: formSlide }] }]}>
+                <View style={styles.modalHandle} />
+                <ScrollView showsVerticalScrollIndicator={false}>
+                    <Text style={styles.formHeader}>Candidate Application</Text>
+                    <Text style={styles.formSub}>Apply for a position in STEM Society</Text>
 
-              <TouchableOpacity onPress={pickImage} style={{ alignItems: 'center', marginBottom: 20 }}>
-                {form.photoUri ? (
-                  <Image source={{ uri: form.photoUri }} style={{ width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: COLORS.teal }} />
-                ) : (
-                  <View style={{ width: 100, height: 100, borderRadius: 50, backgroundColor: COLORS.softGray, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: COLORS.teal, borderStyle: 'dashed' }}>
-                    <Ionicons name="camera" size={40} color={COLORS.teal} />
-                  </View>
-                )}
-                <Text style={{ marginTop: 8, color: COLORS.teal, fontWeight: '600' }}>Upload Your Photo</Text>
-              </TouchableOpacity>
+                    <TouchableOpacity onPress={pickImage} style={styles.photoUpload}>
+                        {form.photoUri ? (
+                            <Image source={{ uri: form.photoUri }} style={styles.photoPreview} />
+                        ) : (
+                            <View style={styles.photoPlaceholder}>
+                                <Ionicons name="camera" size={32} color={COLORS.teal} />
+                                <Text style={styles.photoText}>Upload Photo</Text>
+                            </View>
+                        )}
+                    </TouchableOpacity>
 
-              <TextInput placeholder="Full Name" value={form.fullName} onChangeText={(t) => setForm({ ...form, fullName: t })} style={{ backgroundColor: COLORS.softGray, padding: 14, borderRadius: 20, marginBottom: 16, fontSize: 16, borderWidth: 1, borderColor: COLORS.borderGray }} />
-              {/* RegNo field removed */}
+                    <Text style={styles.label}>Full Name</Text>
+                    <TextInput 
+                        style={styles.input} 
+                        placeholder="Enter your name" 
+                        value={form.fullName}
+                        onChangeText={t => setForm({...form, fullName: t})}
+                    />
 
-              <View style={{ backgroundColor: COLORS.softGray, borderRadius: 20, marginBottom: 16, borderWidth: 1, borderColor: COLORS.borderGray, overflow: 'hidden' }}>
-                <Picker selectedValue={form.position} onValueChange={(v) => setForm({ ...form, position: v })}>
-                  <Picker.Item label="Select Position" value="" />
-                  {SOCIETY_POSITIONS.map((p) => <Picker.Item key={p} label={p} value={p} />)}
-                </Picker>
-              </View>
+                    <Text style={styles.label}>Position</Text>
+                    <View style={styles.pickerBox}>
+                        <Picker selectedValue={form.position} onValueChange={v => setForm({...form, position: v})}>
+                            <Picker.Item label="Select a position..." value="" color="#94a3b8" />
+                            {SOCIETY_POSITIONS.map(p => <Picker.Item key={p} label={p} value={p} color={COLORS.textDark} />)}
+                        </Picker>
+                    </View>
 
-              <TextInput
-                placeholder="Your Manifesto (200-500 words)"
-                value={form.manifesto}
-                onChangeText={(t) => setForm({ ...form, manifesto: t })}
-                multiline
-                style={{ backgroundColor: COLORS.softGray, padding: 14, borderRadius: 20, marginBottom: 16, fontSize: 16, borderWidth: 1, borderColor: COLORS.borderGray, height: 160, textAlignVertical: 'top' }}
-              />
+                    <Text style={styles.label}>Manifesto</Text>
+                    <TextInput 
+                        style={[styles.input, styles.textArea]} 
+                        placeholder="Why should members vote for you?" 
+                        multiline 
+                        value={form.manifesto}
+                        onChangeText={t => setForm({...form, manifesto: t})}
+                    />
 
-              <TouchableOpacity style={{ borderRadius: 25, overflow: 'hidden', marginTop: 8 }} onPress={submitApplication} disabled={uploading}>
-                <LinearGradient colors={[COLORS.teal, COLORS.darkBlue]} style={{ padding: 16, alignItems: 'center' }}>
-                  {uploading ? <ActivityIndicator color={COLORS.white} /> : <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 16 }}>Submit Application</Text>}
-                </LinearGradient>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={closeForm} style={{ marginTop: 12, alignItems: 'center' }}>
-                <Text style={{ color: COLORS.textGray, fontWeight: '600', fontSize: 14 }}>Cancel</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </Animated.View>
-        </Animated.View>
+                    <TouchableOpacity onPress={submitApplication} disabled={uploading} style={styles.submitBtn}>
+                        <LinearGradient colors={THEME_GRADIENT} style={styles.submitGradient}>
+                            {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitText}>Submit Application</Text>}
+                        </LinearGradient>
+                    </TouchableOpacity>
+                </ScrollView>
+            </Animated.View>
+        </View>
       </Modal>
+
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  
+  // Hero Section
+  heroContainer: { height: 320, width: '100%', marginBottom: 15 },
+  heroImage: { width: '100%', height: '100%', borderBottomLeftRadius: 40, borderBottomRightRadius: 40, overflow: 'hidden' },
+  heroGradient: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingBottom: 30 },
+  heroContent: { alignItems: 'center', marginTop: 30 },
+  societyLogo: { width: 80, height: 80, borderRadius: 40, borderWidth: 3, borderColor: COLORS.white, marginBottom: 15 },
+  heroTextContainer: { alignItems: 'center' },
+  societyName: { fontSize: 26, fontWeight: '900', color: COLORS.white, letterSpacing: 1, textAlign: 'center' },
+  societyMotto: { fontSize: 12, color: '#E2E8F0', letterSpacing: 3, fontWeight: '600', marginTop: 5 },
+
+  // Compact HUD Stats (No Green/Orange)
+  hudContainer: {
+    flexDirection: 'row', 
+    backgroundColor: 'rgba(255, 255, 255, 0.12)', // Glass effect
+    borderRadius: 16, 
+    paddingVertical: 10, paddingHorizontal: 15,
+    marginTop: 20,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
+    width: '85%'
+  },
+  hudItem: { flex: 1, alignItems: 'center' },
+  hudValue: { fontSize: 18, fontWeight: 'bold', color: COLORS.white, marginVertical: 2 },
+  hudLabel: { fontSize: 9, color: '#E2E8F0', fontWeight: 'bold', letterSpacing: 1 },
+  hudDivider: { width: 1, backgroundColor: 'rgba(255,255,255,0.3)', height: '70%', alignSelf: 'center' },
+
+  // Section Layout
+  sectionContainer: { marginHorizontal: 20, marginTop: 20 },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: COLORS.navy, marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 },
+
+  // Attractive About Card
+  aboutWrapper: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 20,
+    shadowColor: COLORS.navy, shadowOpacity: 0.05, shadowRadius: 10, elevation: 3,
+    borderWidth: 1, borderColor: '#F1F5F9'
+  },
+  accentBar: { width: 4, backgroundColor: COLORS.teal, borderRadius: 2, marginRight: 15 },
+  aboutContent: { flex: 1 },
+  aboutHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  aboutTitle: { fontSize: 18, fontWeight: '800', color: COLORS.navy },
+  aboutText: { fontSize: 14, color: COLORS.textGray, lineHeight: 22 },
+
+  // Command Card (Election Status)
+  commandCard: { borderRadius: 24, padding: 24, shadowColor: COLORS.navy, shadowOpacity: 0.2, shadowRadius: 15, elevation: 8 },
+  commandHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
+  commandTitle: { fontSize: 18, fontWeight: '900', color: COLORS.white, letterSpacing: 0.5 },
+  commandSub: { fontSize: 13, color: '#94A3B8', marginTop: 2 },
+  pulseTag: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  pulseDot: { width: 6, height: 6, borderRadius: 3, marginRight: 6 },
+  pulseText: { color: COLORS.white, fontSize: 11, fontWeight: 'bold' },
+  
+  commandActions: { flexDirection: 'row', gap: 12 },
+  actionBtnPrimary: { flex: 1.5, backgroundColor: COLORS.white, height: 50, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  btnTextPrimary: { color: COLORS.navy, fontWeight: 'bold', fontSize: 14, marginRight: 8 },
+  actionBtnSecondary: { flex: 1, backgroundColor: 'rgba(255,255,255,0.1)', height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  btnTextSecondary: { color: COLORS.white, fontWeight: '600', fontSize: 12 },
+
+  // Apply Banner
+  applyBanner: { flexDirection: 'row', alignItems: 'center', padding: 20, borderRadius: 20, shadowColor: COLORS.teal, shadowOpacity: 0.1, elevation: 4 },
+  applyLeft: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  iconBox: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
+  applyTitle: { fontSize: 16, fontWeight: 'bold', color: COLORS.navy },
+  applySub: { fontSize: 13, color: COLORS.textGray },
+
+  // Goals Grid
+  gridContainer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  gridCard: { width: '48%', backgroundColor: COLORS.white, padding: 16, borderRadius: 18, marginBottom: 16, shadowColor: '#000', shadowOpacity: 0.04, elevation: 2 },
+  gridIcon: { width: 38, height: 38, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
+  gridTitle: { fontSize: 14, fontWeight: 'bold', color: COLORS.navy, marginBottom: 4 },
+  gridDesc: { fontSize: 12, color: COLORS.textGray, lineHeight: 16 },
+
+  // Modal
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(10, 24, 51, 0.7)', justifyContent: 'flex-end' },
+  modalDismiss: { flex: 1 },
+  modalSheet: { backgroundColor: '#F1F5F9', borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 24, height: '85%' },
+  modalHandle: { width: 40, height: 5, backgroundColor: '#CBD5E1', borderRadius: 10, alignSelf: 'center', marginBottom: 20 },
+  formHeader: { fontSize: 22, fontWeight: '800', color: COLORS.navy, textAlign: 'center' },
+  formSub: { fontSize: 14, color: COLORS.textGray, textAlign: 'center', marginBottom: 24 },
+  
+  photoUpload: { alignSelf: 'center', marginBottom: 24 },
+  photoPreview: { width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: COLORS.teal },
+  photoPlaceholder: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#E2E8F0', justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#94A3B8', borderStyle: 'dashed' },
+  photoText: { fontSize: 12, color: COLORS.textGray, marginTop: 4, fontWeight: '600' },
+
+  label: { fontSize: 14, fontWeight: '700', color: COLORS.navy, marginBottom: 8, marginLeft: 4 },
+  input: { backgroundColor: COLORS.white, borderRadius: 12, padding: 14, fontSize: 15, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 16, color: COLORS.textDark },
+  textArea: { height: 120, textAlignVertical: 'top' },
+  pickerBox: { backgroundColor: COLORS.white, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 16, overflow: 'hidden' },
+  
+  submitBtn: { marginTop: 10, borderRadius: 14, overflow: 'hidden', shadowColor: COLORS.teal, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
+  submitGradient: { paddingVertical: 16, alignItems: 'center' },
+  submitText: { color: COLORS.white, fontWeight: 'bold', fontSize: 16 },
+});

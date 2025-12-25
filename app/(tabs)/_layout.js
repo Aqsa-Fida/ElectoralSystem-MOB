@@ -109,6 +109,15 @@ export default function TabsLayout() {
           headerTitle: "My Candidacy",
         }}
       />
+      <Tabs.Screen
+        name="userProfile"
+        options={{
+          title: "Profile",
+          tabBarIcon: ({ color }) => <Ionicons name="person-circle" size={26} color={color} />,
+          href: showTab(['voter']), 
+          headerTitle: "Profile",
+        }}
+      />
       
     </Tabs>
   );
