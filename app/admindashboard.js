@@ -960,7 +960,7 @@ export default function AdminDashboard() {
     const renderDashboard = () => (
         <ScrollView style={styles.dashboardContainer} showsVerticalScrollIndicator={false}>
             {/* Welcome Header */}
-            <View style={styles.welcomeHeader}>
+            {/* <View style={styles.welcomeHeader}>
                 <LinearGradient
                     colors={COLORS.primaryGradient}
                     start={{ x: 0, y: 0 }}
@@ -974,14 +974,14 @@ export default function AdminDashboard() {
                         </View>
                     </View>
                 </LinearGradient>
-            </View>
+            </View> */}
 
             {/* Stats Grid - 2 cards per row */}
             <SectionHeader 
                 title="System Statistics"
                 subtitle="Real-time overview of voting system"
-                action={() => setActiveTab("Users")}
-                actionText="View All"
+                // action={() => setActiveTab("Users")}
+                // actionText="View All"
             />
             
             <View style={styles.statsGrid}>
@@ -1021,7 +1021,7 @@ export default function AdminDashboard() {
                             icon="calendar" 
                             number={stats.activeElections} 
                             label="Active Elections" 
-                            gradient={['#10B981', '#34D399']}
+                            gradient={['#061a30', '#247dc6']}
                         />
                     </View>
                 </View>
@@ -1031,8 +1031,8 @@ export default function AdminDashboard() {
             <SectionHeader 
                 title="Quick Actions"
                 subtitle="Frequently used operations"
-                action={() => setActiveTab("Users")}
-                actionText="View All"
+                // action={() => setActiveTab("Users")}
+                // actionText="View All"
             />
             
             <View style={styles.quickActionsGrid}>
@@ -1058,11 +1058,11 @@ export default function AdminDashboard() {
                         onPress={() => openModal("createElection")}
                     >
                         <LinearGradient
-                            colors={[COLORS.success + '15', COLORS.success + '05']}
+                            colors={[COLORS.secondary + '15', COLORS.secondary + '05']}
                             style={styles.quickActionGradient}
                         >
-                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.success + '20' }]}>
-                                <Ionicons name="add-circle" size={28} color={COLORS.success} />
+                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.secondary + '20' }]}>
+                                <Ionicons name="add-circle" size={28} color={COLORS.secondary} />
                             </View>
                             <Text style={styles.quickActionTitle}>New Election</Text>
                             <Text style={styles.quickActionDesc}>Setup voting process</Text>
@@ -1076,13 +1076,13 @@ export default function AdminDashboard() {
                         onPress={() => openModal("createAnnouncement")}
                     >
                         <LinearGradient
-                            colors={[COLORS.accent + '15', COLORS.accent + '05']}
+                            colors={[COLORS.secondary + '15', COLORS.secondary + '05']}
                             style={styles.quickActionGradient}
                         >
-                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.accent + '20' }]}>
-                                <Ionicons name="megaphone" size={28} color={COLORS.accent} />
+                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.secondary + '20' }]}>
+                                <Ionicons name="megaphone" size={28} color={COLORS.secondary} />
                             </View>
-                            <Text style={styles.quickActionTitle}>New Announcement</Text>
+                            <Text style={styles.quickActionTitle}>New Announcements</Text>
                             <Text style={styles.quickActionDesc}>Send notifications</Text>
                         </LinearGradient>
                     </TouchableOpacity>
@@ -1092,11 +1092,11 @@ export default function AdminDashboard() {
                         onPress={() => setActiveTab("Reports")}
                     >
                         <LinearGradient
-                            colors={[COLORS.primary + '15', COLORS.primary + '05']}
+                           colors={[COLORS.secondary + '15', COLORS.secondary + '05']}
                             style={styles.quickActionGradient}
                         >
-                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.primary + '20' }]}>
-                                <Ionicons name="document-text" size={28} color={COLORS.primary} />
+                            <View style={[styles.quickActionIcon, { backgroundColor: COLORS.secondary + '20' }]}>
+                                <Ionicons name="document-text" size={28} color={COLORS.secondary} />
                             </View>
                             <Text style={styles.quickActionTitle}>Generate Report</Text>
                             <Text style={styles.quickActionDesc}>Export analytics</Text>
@@ -1183,8 +1183,8 @@ export default function AdminDashboard() {
     const renderUsers = () => (
         <ScrollView style={styles.sectionContainer} showsVerticalScrollIndicator={false}>
             <SectionHeader 
-                title="User Management"
-                subtitle="Manage system users and roles"
+                // title="User Management"
+                // subtitle="Manage system users and roles"
                 action={() => openModal("createUser")}
                 actionText="Add User"
             />
@@ -1287,12 +1287,12 @@ export default function AdminDashboard() {
     // --- CANDIDATES TAB ---
     const renderCandidates = () => (
         <ScrollView style={styles.sectionContainer} showsVerticalScrollIndicator={false}>
-            <SectionHeader 
-                title="Candidate Management"
-                subtitle="Review applications and manage candidates"
-                action={() => setActiveTab("Candidates")}
-                actionText="View All"
-            />
+            {/* <SectionHeader 
+                // title="Candidate Management"
+                // subtitle="Review applications and manage candidates"
+                // action={() => setActiveTab("Candidates")}
+                // actionText="View All"
+            /> */}
             
             {/* Pending Applications */}
             <View style={styles.sectionCard}>
@@ -1338,10 +1338,10 @@ export default function AdminDashboard() {
                                                 <Ionicons name="briefcase" size={14} color={COLORS.secondary} />
                                                 <Text style={styles.candidateInfo}>Position: {item.position}</Text>
                                             </View>
-                                            <View style={styles.candidateInfoRow}>
+                                            {/* <View style={styles.candidateInfoRow}>
                                                 <Ionicons name="card" size={14} color={COLORS.textGray} />
                                                 <Text style={styles.candidateInfo}>Reg: {item.regNo || 'N/A'}</Text>
-                                            </View>
+                                            </View> */}
                                         </View>
                                     </View>
                                     
@@ -1415,10 +1415,7 @@ export default function AdminDashboard() {
                                                 <Ionicons name="briefcase" size={14} color={COLORS.secondary} />
                                                 <Text style={styles.candidateInfo}>{item.position}</Text>
                                             </View>
-                                            <View style={styles.voteCountContainer}>
-                                                <Ionicons name="thumbs-up" size={14} color={COLORS.success} />
-                                                <Text style={styles.voteCountText}>{item.voteCount || 0} votes</Text>
-                                            </View>
+                                            
                                         </View>
                                     </View>
                                     
@@ -1453,7 +1450,7 @@ export default function AdminDashboard() {
                 title="Election Management"
                 subtitle="Create and manage voting processes"
                 action={() => openModal("createElection")}
-                actionText="New Election"
+                actionText="New"
             />
             
             {elections.length === 0 ? (
@@ -1476,8 +1473,8 @@ export default function AdminDashboard() {
                         <View style={styles.electionCard}>
                             <LinearGradient
                                 colors={
-                                    item.status === 'active' ? [COLORS.success + '15', COLORS.success + '05'] :
-                                    item.status === 'ended' ? [COLORS.danger + '15', COLORS.danger + '05'] :
+                                    item.status === 'active' ? [COLORS.secondary + '15', COLORS.primary + '05'] :
+                                    item.status === 'ended' ? [COLORS.secondary + '15', COLORS.primary + '05'] :
                                     [COLORS.secondary + '15', COLORS.secondary + '05']
                                 }
                                 style={styles.electionCardGradient}
@@ -1516,7 +1513,8 @@ export default function AdminDashboard() {
                                         title="Start" 
                                         onPress={() => startElection(item)} 
                                         iconName="play" 
-                                        gradient={['#10B981', '#34D399']}
+                                        gradient={['#053448', '#0d607a']}
+                                        borderRadius={19}
                                         disabled={item.status === "active"}
                                         size="small"
                                     />
@@ -1524,7 +1522,7 @@ export default function AdminDashboard() {
                                         title="End" 
                                         onPress={() => endElection(item.id)} 
                                         iconName="stop" 
-                                        gradient={[COLORS.danger, '#DC2626']}
+                                        gradient={[COLORS.secondary, '#047997']}
                                         disabled={item.status !== "active"}
                                         size="small"
                                     />
@@ -1558,7 +1556,7 @@ export default function AdminDashboard() {
                 subtitle="Monitor voting activity and results"
             />
             
-            <View style={styles.statsCard}>
+            {/* <View style={styles.statsCard}>
                 <LinearGradient
                     colors={COLORS.secondaryGradient}
                     style={styles.statsCardGradient}
@@ -1568,7 +1566,7 @@ export default function AdminDashboard() {
                     <Text style={styles.statsCardLabel}>Total Votes Recorded</Text>
                     <Text style={styles.statsCardSubLabel}>(Each user votes once for all positions)</Text>
                 </LinearGradient>
-            </View>
+            </View> */}
             
             {elections.length === 0 ? (
                 <View style={styles.emptyState}>
@@ -1631,14 +1629,14 @@ export default function AdminDashboard() {
                         return (
                             <View style={styles.resultCard}>
                                 <LinearGradient
-                                    colors={isCalculated ? [COLORS.success + '15', COLORS.success + '05'] : [COLORS.textGray + '15', COLORS.textGray + '05']}
+                                    colors={isCalculated ? [COLORS.secondary + '15', COLORS.secondary + '05'] : [COLORS.secondary + '15', COLORS.lightBlue + '05']}
                                     style={styles.resultCardGradient}
                                 >
                                     <View style={styles.resultHeader}>
                                         <Text style={styles.resultTitle}>{item.name}</Text>
                                         {isCalculated ? (
                                             <View style={styles.calculatedBadge}>
-                                                <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+                                                <Ionicons name="checkmark-circle" size={14} color={COLORS.primary} />
                                                 <Text style={styles.calculatedText}>Calculated</Text>
                                             </View>
                                         ) : (
@@ -1683,7 +1681,7 @@ export default function AdminDashboard() {
                                     
                                     {item.resultsPublished && (
                                         <View style={styles.publishedIndicator}>
-                                            <Ionicons name="globe" size={14} color={COLORS.success} />
+                                            <Ionicons name="globe" size={14} color={COLORS.secondary} />
                                             <Text style={styles.publishedText}>Results Published</Text>
                                         </View>
                                     )}
@@ -1704,7 +1702,7 @@ export default function AdminDashboard() {
                 title="Announcements"
                 subtitle="Communicate with all system users"
                 action={() => openModal("createAnnouncement")}
-                actionText="New Announcement"
+                actionText="New"
             />
             
             {announcements.length === 0 ? (
@@ -2486,7 +2484,7 @@ const styles = StyleSheet.create({
     // View All Button
     viewAllButton: {
         flexDirection: 'row',
-        alignItems: 'center',
+        alignItems: 'left',
         backgroundColor: COLORS.secondary + '10',
         paddingHorizontal: 16,
         paddingVertical: 8,
@@ -2606,6 +2604,7 @@ const styles = StyleSheet.create({
         marginBottom: 16,
         gap: 16,
     },
+    
     quickActionCard: {
         flex: 1,
         borderRadius: 16,
@@ -2707,9 +2706,11 @@ const styles = StyleSheet.create({
         shadowRadius: 6,
         borderWidth: 1,
         borderColor: COLORS.borderGray,
+        
     },
     electionCardGradient: {
         padding: 20,
+        borderRadius: 20,
     },
     electionCardHeader: {
         flexDirection: 'row',
@@ -3054,7 +3055,7 @@ const styles = StyleSheet.create({
         marginHorizontal: 20,
         marginBottom: 12,
         borderWidth: 1,
-        borderColor: COLORS.borderGray,
+        borderColor: COLORS.lightBlue,
         elevation: 2,
         shadowColor: COLORS.cardShadow,
         shadowOffset: { width: 0, height: 1 },
@@ -3088,7 +3089,7 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
     },
     voteCountLabel: {
-        color: COLORS.textGray,
+        color: COLORS.secondary,
         fontSize: 14,
     },
     voteSubText: {
@@ -3126,14 +3127,14 @@ const styles = StyleSheet.create({
     calculatedBadge: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: COLORS.success + '20',
+        backgroundColor: COLORS.secondary + '20',
         paddingHorizontal: 10,
         paddingVertical: 6,
         borderRadius: 12,
         gap: 6,
     },
     calculatedText: {
-        color: COLORS.success,
+        color: COLORS.secondary,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -3167,7 +3168,7 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     publishedText: {
-        color: COLORS.success,
+        color: COLORS.secondary,
         fontSize: 13,
         fontWeight: '600',
     },

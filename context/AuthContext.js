@@ -1,7 +1,6 @@
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { createContext, useEffect, useState } from 'react';
-// NOTE: Ensure your path to the Firebase config is correct
 import { auth, db } from '../firebase/config';
 
 export const AuthContext = createContext(null);

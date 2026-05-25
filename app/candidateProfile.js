@@ -1,12 +1,11 @@
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { Feather, FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import * as WebBrowser from 'expo-web-browser';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
     Alert,
-    Animated,
     Dimensions,
     Image,
     Modal,
@@ -17,26 +16,22 @@ import {
     TouchableOpacity,
     View
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
-// --- COLORS ---
 const COLORS = {
-    background: '#FFFFFF',
-    surface: '#F8FAFC',
-    primary: '#007BA7',
-    secondary: '#005A8F',
-    textDark: '#1E293B',
-    textGray: '#64748B',
-    border: 'rgba(0, 123, 167, 0.1)',
+    navy: '#011F4B',
+    teal: '#08576d',
+    background: '#F8FAFC',
     white: '#FFFFFF',
-    danger: '#FF4757',
-    shadow: '#000'
+    textDark: '#011F4B', // Set to Navy for consistency
+    textGray: '#64748B',
+    border: 'rgba(0, 128, 128, 0.2)', // Teal-based border
+    lightTeal: '#E6F2F2'
 };
 
-// --- VIDEO PLAYER COMPONENT ---
-function ModernVideoPlayer({ uri }) {
+function ModernVideoPlayer({ uri, poster }) {
     const player = useVideoPlayer(uri, player => {
         player.loop = true;
         player.play();
@@ -47,9 +42,10 @@ function ModernVideoPlayer({ uri }) {
             <VideoView 
                 style={styles.videoPlayer} 
                 player={player} 
-                allowsFullscreen 
                 allowsPictureInPicture 
                 contentFit="contain"
+                // This ensures the video isn't black while loading
+                posterSource={{ uri: poster }} 
             />
         </View>
     );
@@ -58,414 +54,208 @@ function ModernVideoPlayer({ uri }) {
 export default function CandidateProfileScreen() {
     const router = useRouter();
     const params = useLocalSearchParams();
-    
-    // --- ANIMATION STATE ---
-    const scrollY = useRef(new Animated.Value(0)).current;
+    const [mediaModal, setMediaModal] = useState({ visible: false, uri: null, type: null, poster: null });
 
-    // Button Animation Interpolations
-    const buttonWidth = scrollY.interpolate({
-        inputRange: [0, 100],
-        outputRange: [180, 56], // Wide at top, Circle when scrolled
-        extrapolate: 'clamp'
-    });
-
-    const textOpacity = scrollY.interpolate({
-        inputRange: [0, 60],
-        outputRange: [1, 0], // Text fades out quickly
-        extrapolate: 'clamp'
-    });
-
-    const [mediaModalVisible, setMediaModalVisible] = useState(false);
-    const [selectedItem, setSelectedItem] = useState(null); 
-
+    // Explicitly extracting bio and department
     const { 
-        name = "Candidate Name", 
-        position = "Position", 
-        image, 
-        slogan, 
-        manifesto, 
-        bio, 
-        department,
-        semester,
-        society,
-        videos: videosStr,
-        presentations: presentationsStr,
-        brochures: brochuresStr
+        fullName, name, position, image, slogan, 
+        manifesto, bio, department, semester, society, 
+        videos: vRaw, presentations: pRaw, brochures: bRaw 
     } = params;
 
-    // --- ROBUST PARSING LOGIC ---
-    const safeParse = (data) => {
+    const parseMedia = (data) => {
+        if (!data) return [];
         try {
-            return data ? JSON.parse(data) : [];
-        } catch (e) {
-            console.log("Error parsing data:", e);
-            return [];
-        }
+            const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+            return Array.isArray(parsed) ? parsed : [parsed];
+        } catch (e) { return []; }
     };
 
-    const videos = safeParse(videosStr);
-    const presentations = safeParse(presentationsStr);
-    const brochures = safeParse(brochuresStr);
-
-    const handleBack = () => router.back();
-    const handleVote = () => router.push('castVote');
-
-    // --- MEDIA LOGIC ---
-    const getThumbnailSource = (uri, type) => {
-        if (!uri) return null;
-        if (type === 'video') return { uri: uri.replace(/\.(mp4|mov|avi|mkv)$/i, '.jpg') };
-        return { uri };
-    };
+    const videos = parseMedia(vRaw);
+    const presentations = parseMedia(pRaw);
+    const brochures = parseMedia(bRaw);
 
     const handleOpenMedia = async (item, type) => {
-        if (!item.uri) return;
-        const secureUri = item.uri.replace('http://', 'https://');
+        const uri = item.uri || item.image || item;
+        const poster = item.thumbnail || item.uri || item;
+        
+        if (!uri) return;
 
-        const isDoc = type === 'pdf' || type === 'ppt' || 
-                      secureUri.endsWith('.pdf') || 
-                      secureUri.endsWith('.pptx') || 
-                      item.mimeType?.includes('application');
-
-        if (isDoc) {
-            try {
-                await WebBrowser.openBrowserAsync(secureUri, {
-                    toolbarColor: COLORS.primary,
-                    controlsColor: COLORS.white,
-                    presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN
-                });
-            } catch (error) {
-                Alert.alert("Error", "Could not open document.");
-            }
-        } else if (type === 'video') {
-            setSelectedItem({ type: 'video', uri: secureUri });
-            setMediaModalVisible(true);
+        if (type === 'doc') {
+            try { await WebBrowser.openBrowserAsync(uri); } 
+            catch (e) { Alert.alert("Error", "Could not open document."); }
         } else {
-            setSelectedItem({ type: 'image', uri: secureUri });
-            setMediaModalVisible(true);
+            setMediaModal({ visible: true, uri, type, poster });
         }
-    };
-
-    // --- SUB-COMPONENT: MEDIA CARD ---
-    const MediaCard = ({ item, type, label }) => {
-        const thumbSource = getThumbnailSource(item.uri, type);
-        return (
-            <TouchableOpacity 
-                style={styles.mediaCard} 
-                onPress={() => handleOpenMedia(item, type)}
-                activeOpacity={0.9}
-            >
-                {thumbSource ? (
-                    <Image source={thumbSource} style={styles.mediaThumb} resizeMode="cover" />
-                ) : (
-                    <View style={[styles.mediaThumb, styles.emptyThumb]}>
-                         <Ionicons name="document-text-outline" size={32} color={COLORS.primary} />
-                    </View>
-                )}
-                <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={styles.cardOverlay}>
-                    <Ionicons name={type === 'video' ? "play-circle" : "image"} size={16} color={COLORS.white} style={{marginBottom:4}} />
-                    <Text style={styles.mediaText} numberOfLines={1}>{item.name || label}</Text>
-                </LinearGradient>
-            </TouchableOpacity>
-        );
     };
 
     return (
-        <SafeAreaProvider>
+        // <SafeAreaProvider>
             <SafeAreaView style={styles.container} edges={['top']}>
-                <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
-
-                <Animated.ScrollView 
-                    showsVerticalScrollIndicator={false} 
-                    contentContainerStyle={{ paddingBottom: 120 }}
-                    // --- SCROLL ANIMATION EVENT ---
-                    onScroll={Animated.event(
-                        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-                        { useNativeDriver: false } // Fixes width animation crash
-                    )}
-                    scrollEventThrottle={16}
-                >
-                    
-                    {/* HEADER */}
-                    <View style={styles.headerContainer}>
-                        <Image source={{ uri: image || 'https://via.placeholder.com/400' }} style={styles.headerImage} />
-                        <LinearGradient colors={['rgba(0,0,0,0.4)', 'transparent']} style={styles.topGradient} />
-                        
-                        <TouchableOpacity style={styles.backButton} onPress={handleBack}>
-                            <Ionicons name="arrow-back" size={24} color={COLORS.white} />
+                <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+                
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
+                    <View style={styles.imageContainer}>
+                        <Image source={{ uri: image }} style={styles.profileImg} />
+                        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+                            <Ionicons name="arrow-back" size={24} color={COLORS.navy} />
                         </TouchableOpacity>
                     </View>
 
                     <View style={styles.body}>
-                        {/* IDENTITY CARD */}
-                        <View style={styles.identityCard}>
-                            <View style={styles.idHeader}>
-                                <Text style={styles.positionTag}>{position}</Text>
-                                <Ionicons name="ribbon-outline" size={20} color={COLORS.primary} />
+                        {/* Identity Card */}
+                        <View style={styles.idCard}>
+                            <View style={styles.row}>
+                                <View style={styles.posBadge}>
+                                    <Text style={styles.posText}>{position || "Candidate"}</Text>
+                                </View>
+                                <Feather name="award" size={18} color={COLORS.teal} />
                             </View>
                             
-                            <Text style={styles.name}>{name}</Text>
-                            <Text style={styles.societyText}>{society || 'Society Member'}</Text>
+                            <Text style={styles.nameText}>{fullName || name || "Candidate Name"}</Text>
                             
-                            <View style={styles.divider} />
-                            
-                            <View style={styles.metaContainer}>
-                                {semester && (
-                                    <View style={styles.metaBadge}>
-                                        <Ionicons name="school-outline" size={14} color={COLORS.textGray} />
-                                        <Text style={styles.metaText}>{semester} Sem</Text>
-                                    </View>
-                                )}
-                                {department && (
-                                    <View style={styles.metaBadge}>
-                                        <Ionicons name="business-outline" size={14} color={COLORS.textGray} />
-                                        <Text style={styles.metaText}>{department}</Text>
-                                    </View>
-                                )}
+                            <View style={styles.metaRow}>
+                                {society && <Text style={styles.metaText}><Ionicons name="people" color={COLORS.teal} /> {society}</Text>}
+                                {department && <Text style={styles.metaText}><FontAwesome5 name="university" color={COLORS.teal} /> {department}</Text>}
                             </View>
+
+                            {/* Extracted Bio Field */}
+                            {bio && (
+                                <View style={styles.bioContainer}>
+                                    <Text style={styles.bioLabel}>Biography</Text>
+                                    <Text style={styles.bioText}>{bio}</Text>
+                                </View>
+                            )}
                         </View>
 
-                        {/* SLOGAN */}
-                        {slogan ? (
+                        {/* Navy Slogan Box */}
+                        {slogan && (
                             <View style={styles.sloganBox}>
-                                <MaterialIcons name="format-quote" size={24} color={COLORS.primary} />
-                                <Text style={styles.sloganText}>{slogan.replace(/"/g, '')}</Text>
-                            </View>
-                        ) : null}
-
-                        {/* BIO */}
-                        {bio && (
-                            <View style={styles.section}>
-                                <Text style={styles.sectionTitle}>About</Text>
-                                <Text style={styles.bodyText}>{bio}</Text>
+                                <Text style={styles.sloganText}>"{slogan}"</Text>
                             </View>
                         )}
 
-                        {/* MANIFESTO */}
-                        <View style={styles.section}>
-                            <Text style={styles.sectionTitle}>Manifesto</Text>
-                            <View style={styles.manifestoCard}>
-                                <Text style={styles.bodyText}>
-                                    {manifesto || "No detailed manifesto provided."}
-                                </Text>
-                            </View>
-                        </View>
-
-                        {/* GALLERY */}
-                        {(videos.length > 0 || brochures.length > 0 || presentations.length > 0) && (
+                        {/* Manifesto */}
+                        {manifesto && (
                             <View style={styles.section}>
-                                <Text style={styles.sectionTitle}>Gallery & Docs</Text>
-                                
-                                {videos.length > 0 && (
-                                    <View style={styles.galleryRow}>
-                                        <Text style={styles.subTitle}>Videos</Text>
-                                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                                            {videos.map((vid, idx) => (
-                                                <MediaCard key={idx} item={vid} type="video" label={`Video ${idx+1}`} />
-                                            ))}
-                                        </ScrollView>
-                                    </View>
-                                )}
+                                <Text style={styles.sectionTitle}>Manifesto</Text>
+                                <View style={styles.manifestoBox}>
+                                    <Text style={styles.manifestoText}>{manifesto}</Text>
+                                </View>
+                            </View>
+                        )}
 
-                                {brochures.length > 0 && (
-                                    <View style={styles.galleryRow}>
-                                        <Text style={styles.subTitle}>Photos</Text>
-                                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                                            {brochures.map((broch, idx) => (
-                                                <MediaCard key={idx} item={broch} type="image" label={`Photo ${idx+1}`} />
-                                            ))}
-                                        </ScrollView>
-                                    </View>
-                                )}
-
-                                {presentations.length > 0 && (
-                                    <View style={styles.docList}>
-                                        <Text style={styles.subTitle}>Documents</Text>
-                                        {presentations.map((pres, idx) => (
-                                            <TouchableOpacity 
-                                                key={idx} 
-                                                style={styles.docItem}
-                                                onPress={() => handleOpenMedia(pres, 'pdf')}
-                                            >
-                                                <View style={styles.docIconBox}>
-                                                    <Ionicons name="document-text" size={22} color={COLORS.white} />
+                        {/* Videos - Now with better thumbnails */}
+                        {videos.length > 0 && (
+                            <View style={styles.section}>
+                                <Text style={styles.sectionTitle}>Campaign Videos</Text>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                                    {videos.map((v, i) => (
+                                        <TouchableOpacity key={i} style={styles.videoCard} onPress={() => handleOpenMedia(v, 'video')}>
+                                            <Image source={{ uri: v.thumbnail || v.uri || v }} style={styles.mediaThumb} />
+                                            <View style={styles.playIcon}>
+                                                <View style={styles.playCircle}>
+                                                    <Ionicons name="play" size={24} color={COLORS.white} />
                                                 </View>
-                                                <Text style={styles.docName} numberOfLines={1}>{pres.name}</Text>
-                                                <Ionicons name="open-outline" size={20} color={COLORS.primary} />
-                                            </TouchableOpacity>
-                                        ))}
-                                    </View>
-                                )}
+                                            </View>
+                                        </TouchableOpacity>
+                                    ))}
+                                </ScrollView>
+                            </View>
+                        )}
+
+                        {/* Brochures */}
+                        {brochures.length > 0 && (
+                            <View style={styles.section}>
+                                <Text style={styles.sectionTitle}>Brochures & Media</Text>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                                    {brochures.map((b, i) => (
+                                        <TouchableOpacity key={i} style={styles.brochureCard} onPress={() => handleOpenMedia(b, 'image')}>
+                                            <Image source={{ uri: b.uri || b }} style={styles.mediaThumb} />
+                                        </TouchableOpacity>
+                                    ))}
+                                </ScrollView>
+                            </View>
+                        )}
+
+                        {/* Documents */}
+                        {presentations.length > 0 && (
+                            <View style={styles.section}>
+                                <Text style={styles.sectionTitle}>Documents</Text>
+                                {presentations.map((p, i) => (
+                                    <TouchableOpacity key={i} style={styles.docRow} onPress={() => handleOpenMedia(p, 'doc')}>
+                                        <MaterialIcons name="description" size={24} color={COLORS.teal} />
+                                        <Text style={styles.docText} numberOfLines={1}>{p.name || `Document ${i + 1}`}</Text>
+                                        <Feather name="external-link" size={16} color={COLORS.textGray} />
+                                    </TouchableOpacity>
+                                ))}
                             </View>
                         )}
                     </View>
-                </Animated.ScrollView>
+                </ScrollView>
 
-                {/* --- SMART FLOATING BUTTON (FAB) --- */}
-                <TouchableOpacity 
-                    activeOpacity={0.8} 
-                    onPress={handleVote}
-                    style={styles.fabContainer}
-                >
-                    <Animated.View style={[styles.fabButton, { width: buttonWidth }]}>
-                        <LinearGradient 
-                            colors={[COLORS.primary, COLORS.secondary]} 
-                            start={{x: 0, y: 0}} end={{x: 1, y: 0}}
-                            style={styles.fabGradient}
-                        >
-                            <MaterialIcons name="how-to-vote" size={24} color={COLORS.white} />
-                            
-                            {/* Animated Text: Fades out on scroll */}
-                            <Animated.View style={{ opacity: textOpacity, marginLeft: 8 }}>
-                                <Text style={styles.fabText} numberOfLines={1}>
-                                    VOTE
-                                </Text>
-                            </Animated.View>
-                        </LinearGradient>
-                    </Animated.View>
+                {/* Fixed Navy to Teal Gradient FAB */}
+                <TouchableOpacity style={styles.fab} onPress={() => router.push('castVote')}>
+                    <LinearGradient colors={[COLORS.teal, COLORS.navy]} style={styles.fabGradient}>
+                        <MaterialIcons name="how-to-vote" size={28} color={COLORS.white} />
+                    </LinearGradient>
                 </TouchableOpacity>
 
-                {/* --- MEDIA MODAL --- */}
-                <Modal
-                    visible={mediaModalVisible}
-                    transparent={true}
-                    animationType="fade"
-                    onRequestClose={() => setMediaModalVisible(false)}
-                >
-                    <View style={styles.modalContainer}>
-                        <TouchableOpacity 
-                            style={styles.closeModalButton} 
-                            onPress={() => setMediaModalVisible(false)}
-                        >
-                            <Ionicons name="close-circle" size={40} color={COLORS.white} />
+                {/* Media Modal */}
+                <Modal visible={mediaModal.visible} transparent animationType="fade">
+                    <View style={styles.modalBg}>
+                        <TouchableOpacity style={styles.closeBtn} onPress={() => setMediaModal({ ...mediaModal, visible: false })}>
+                            <Ionicons name="close-circle" size={45} color={COLORS.white} />
                         </TouchableOpacity>
-
                         <View style={styles.modalContent}>
-                            {selectedItem?.type === 'video' ? (
-                                <ModernVideoPlayer uri={selectedItem.uri} />
+                            {mediaModal.type === 'video' ? (
+                                <ModernVideoPlayer uri={mediaModal.uri} poster={mediaModal.poster} />
                             ) : (
-                                <Image 
-                                    source={{ uri: selectedItem?.uri }} 
-                                    style={{ width: '100%', height: '100%', resizeMode: 'contain' }}
-                                />
+                                <Image source={{ uri: mediaModal.uri }} style={styles.fullImg} resizeMode="contain" />
                             )}
                         </View>
                     </View>
                 </Modal>
-
             </SafeAreaView>
-        </SafeAreaProvider>
+        // {/* </SafeAreaProvider> */}
     );
 }
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: COLORS.background },
-    
-    // Header
-    headerContainer: { width: '100%', height: 320, position: 'relative' },
-    headerImage: { width: '100%', height: '100%', resizeMode: 'cover' },
-    topGradient: { position: 'absolute', top: 0, left: 0, right: 0, height: 120 },
-    backButton: { 
-        position: 'absolute', top: 20, left: 20, 
-        backgroundColor: 'rgba(0,0,0,0.3)', padding: 10, borderRadius: 30,
-        zIndex: 10
-    },
-
-    body: { paddingHorizontal: 20, marginTop: -50 },
-
-    // Identity Card
-    identityCard: {
-        backgroundColor: COLORS.white,
-        borderRadius: 20,
-        padding: 24,
-        shadowColor: COLORS.shadow,
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.1,
-        shadowRadius: 20,
-        elevation: 10,
-        marginBottom: 25,
-        borderWidth: 1,
-        borderColor: COLORS.border
-    },
-    idHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-    positionTag: { color: COLORS.primary, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1 },
-    name: { color: COLORS.textDark, fontSize: 28, fontWeight: '800', lineHeight: 34, marginBottom: 4 },
-    societyText: { color: COLORS.textGray, fontSize: 14, fontWeight: '500' },
-    divider: { height: 1, backgroundColor: '#F1F5F9', marginVertical: 15 },
-    metaContainer: { flexDirection: 'row', gap: 10 },
-    metaBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surface, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-    metaText: { color: COLORS.textDark, fontSize: 12, fontWeight: '600', marginLeft: 6 },
-
-    // Slogan
-    sloganBox: { 
-        flexDirection: 'row', alignItems: 'center', 
-        backgroundColor: COLORS.surface, padding: 16, borderRadius: 12, 
-        marginBottom: 30, borderLeftWidth: 4, borderLeftColor: COLORS.primary 
-    },
-    sloganText: { flex: 1, color: COLORS.textDark, fontSize: 16, fontStyle: 'italic', marginLeft: 10, fontWeight: '500' },
-
-    // Section
+    imageContainer: { height: 300, width: '100%', backgroundColor: COLORS.navy },
+    profileImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+    backBtn: { position: 'absolute', top: 20, left: 20, backgroundColor: COLORS.white, padding: 10, borderRadius: 15, elevation: 5 },
+    body: { paddingHorizontal: 16, marginTop: -40 },
+    idCard: { backgroundColor: COLORS.white, borderRadius: 24, padding: 20, elevation: 10, shadowColor: COLORS.navy, shadowOpacity: 0.15, shadowRadius: 15, borderWidth: 1, borderColor: COLORS.border },
+    row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+    posBadge: { backgroundColor: COLORS.lightTeal, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+    posText: { color: COLORS.teal, fontWeight: '800', fontSize: 12, textTransform: 'uppercase' },
+    nameText: { fontSize: 26, fontWeight: '900', color: COLORS.navy, marginBottom: 8 },
+    metaRow: { flexDirection: 'row', gap: 15, marginBottom: 15 },
+    metaText: { fontSize: 14, color: COLORS.textGray, fontWeight: '600' },
+    bioContainer: { borderTopWidth: 1, borderTopColor: COLORS.background, paddingTop: 15 },
+    bioLabel: { fontSize: 15, fontWeight: '700', color: COLORS.navy, marginBottom: 6 },
+    bioText: { fontSize: 14, color: COLORS.textGray, lineHeight: 22 },
+    sloganBox: { marginVertical: 25, padding: 18, backgroundColor: COLORS.navy, borderRadius: 16, borderLeftWidth: 5, borderLeftColor: COLORS.teal },
+    sloganText: { color: COLORS.white, fontStyle: 'italic', textAlign: 'center', fontSize: 16, fontWeight: '600' },
     section: { marginBottom: 30 },
-    sectionTitle: { fontSize: 18, fontWeight: '800', color: COLORS.textDark, marginBottom: 15, letterSpacing: 0.5 },
-    bodyText: { color: COLORS.textGray, fontSize: 15, lineHeight: 24, textAlign: 'justify' },
-    manifestoCard: { backgroundColor: COLORS.surface, padding: 20, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border },
-
-    // Gallery
-    galleryRow: { marginBottom: 20 },
-    subTitle: { fontSize: 12, fontWeight: '700', color: COLORS.textGray, marginBottom: 10, textTransform: 'uppercase' },
-    mediaCard: {
-        width: 200, height: 130,
-        backgroundColor: COLORS.surface,
-        borderRadius: 16, marginRight: 15,
-        overflow: 'hidden', borderWidth: 1, borderColor: COLORS.border,
-        elevation: 3, shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 5
-    },
-    mediaThumb: { width: '100%', height: '100%' },
-    emptyThumb: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    cardOverlay: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 50, justifyContent: 'flex-end', padding: 10 },
-    mediaText: { color: COLORS.white, fontSize: 12, fontWeight: '600' },
-
-    // Docs
-    docList: { gap: 10 },
-    docItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border },
-    docIconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-    docName: { flex: 1, color: COLORS.textDark, fontSize: 14, fontWeight: '600' },
-
-    // --- FLOATING ACTION BUTTON ---
-    fabContainer: {
-        position: 'absolute',
-        bottom: 30,
-        right: 25,
-        alignItems: 'flex-end',
-        zIndex: 100,
-    },
-    fabButton: {
-        height: 56,
-        borderRadius: 18,
-        overflow: 'hidden',
-        elevation: 8,
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-    },
-    fabGradient: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 0, 
-    },
-    fabText: {
-        color: COLORS.white,
-        fontSize: 16,
-        fontWeight: '800',
-        letterSpacing: 1,
-    },
-
-    // Modal
-    modalContainer: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { width: width, height: '100%', justifyContent: 'center', alignItems: 'center' },
-    closeModalButton: { position: 'absolute', top: 50, right: 20, zIndex: 10 },
-    videoWrapper: { width: '100%', height: 400, backgroundColor: '#000' },
-    videoPlayer: { width: '100%', height: '100%' },
+    sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.navy, marginBottom: 15, textTransform: 'uppercase', letterSpacing: 1 },
+    manifestoBox: { backgroundColor: COLORS.white, padding: 20, borderRadius: 18, borderRightWidth: 4, borderRightColor: COLORS.teal, elevation: 2 },
+    manifestoText: { fontSize: 15, color: COLORS.textGray, lineHeight: 24 },
+    videoCard: { width: 180, height: 110, marginRight: 15, borderRadius: 15, overflow: 'hidden', backgroundColor: COLORS.navy },
+    brochureCard: { width: 130, height: 180, marginRight: 15, borderRadius: 15, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.border },
+    mediaThumb: { width: '100%', height: '100%', opacity: 0.9 },
+    playIcon: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(1, 31, 75, 0.3)' },
+    playCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.teal, justifyContent: 'center', alignItems: 'center', elevation: 5 },
+    docRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, padding: 18, borderRadius: 15, marginBottom: 10, borderWidth: 1, borderColor: COLORS.border },
+    docText: { flex: 1, marginLeft: 15, color: COLORS.textDark, fontWeight: '700', fontSize: 15 },
+    fab: { position: 'absolute', bottom: 35, right: 25, width: 65, height: 65, borderRadius: 32.5, elevation: 12, shadowColor: COLORS.navy, shadowOpacity: 0.4, shadowRadius: 10 },
+    fabGradient: { flex: 1, borderRadius: 32.5, justifyContent: 'center', alignItems: 'center' },
+    modalBg: { flex: 1, backgroundColor: 'rgba(1, 31, 75, 0.95)', justifyContent: 'center' },
+    modalContent: { width: '100%', height: '60%' },
+    closeBtn: { position: 'absolute', top: 50, right: 25, zIndex: 10 },
+    fullImg: { width: '100%', height: '100%' },
+    videoWrapper: { width: '100%', height: '100%', backgroundColor: '#000' },
+    videoPlayer: { flex: 1 }
 });

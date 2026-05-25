@@ -154,9 +154,7 @@ export default function RegisterScreen() {
         createdAt: serverTimestamp(),
       });
 
-      Alert.alert("Success! 🎉", "Account created successfully.", [
-        { text: "OK", onPress: () => router.replace("/(tabs)/societyscreen") }
-      ]);
+      
     } catch (error) {
       Alert.alert("Oops!", "Registration failed. Please check your internet.");
     } finally {

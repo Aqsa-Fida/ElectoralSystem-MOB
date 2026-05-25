@@ -292,12 +292,22 @@ export default function ResultsScreen() {
     const navigateToProfile = (candidate) => {
         router.push({
             pathname: "/candidateProfile",
-            params: { 
-                id: candidate.id,
-                name: candidate.name,
-                image: candidate.image, 
-                bio: candidate.bio || "No bio available"
-            }
+           params: { 
+    id: candidate.id,
+    name: candidate.name,
+    position: candidate.position,
+    image: candidate.image, 
+    slogan: candidate.slogan,
+    description: candidate.description,
+    manifesto: candidate.manifesto,
+    bio: candidate.bio || "No bio available",
+    department: candidate.department,
+    semester: candidate.semester,
+    society: candidate.society,
+    videos: JSON.stringify(candidate.videos || []),
+    presentations: JSON.stringify(candidate.presentations || []),
+    brochures: JSON.stringify(candidate.brochures || [])
+}
         });
     };
 

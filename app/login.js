@@ -216,7 +216,7 @@ export default function LoginScreen() {
       }
     } catch (error) {
       console.error("Login error:", error);
-      // Use helper function for friendly message
+      // helper function for friendly message
       const friendlyMsg = getFriendlyErrorMessage(error.code);
       Alert.alert("Login Failed", friendlyMsg, [{ text: "OK" }]);
     } finally {

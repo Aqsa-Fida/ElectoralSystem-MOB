@@ -7,20 +7,20 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Dimensions,
-  Image,
-  ImageBackground,
-  Modal,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    ActivityIndicator,
+    Alert,
+    Animated,
+    Dimensions,
+    Image,
+    ImageBackground,
+    Modal,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from 'react-native';
 import { SOCIETY_POSITIONS } from '../../constants/positions';
 import { auth, db } from '../../firebase/config';
@@ -67,99 +67,95 @@ export default function SocietyScreen() {
   const [form, setForm] = useState({ fullName: '', position: '', manifesto: '', photoUri: null });
 
   useEffect(() => {
-    const fetchSocietyData = async (user) => {
-      try {
-        let isCandidate = false;
+  const fetchSocietyData = async (user) => {
+  try {
+    let isCandidate = false;
 
-        // 1. Get Logged-in User Info & Check Role
-        let rawSociety = 'stem'; 
-        const userDoc = await getDoc(doc(db, 'users', user.uid));
-        
-        if (userDoc.exists()) {
-            const uData = userDoc.data();
-            if (uData.society) rawSociety = uData.society;
-            
-            // ROLE CHECK
-            if (uData.role === 'candidate') {
-                isCandidate = true;
-            }
-        }
-        const userSociety = rawSociety.trim().toLowerCase(); 
-        setCurrentSociety(userSociety);
+    // 1. Get Logged-in User Info
+    const userDoc = await getDoc(doc(db, 'users', user.uid));
+    let rawSociety = 'stem'; 
+    if (userDoc.exists()) {
+        const uData = userDoc.data();
+        if (uData.society) rawSociety = uData.society;
+        if (uData.role === 'candidate') isCandidate = true;
+    }
+    const userSociety = rawSociety.trim().toLowerCase(); 
+    setCurrentSociety(userSociety);
 
-        // 2. Fetch Members 
-        const usersRef = collection(db, 'users');
-        const usersQuery = query(usersRef, where('society', '==', userSociety));
-        const usersSnap = await getDocs(usersQuery);
-        const validUserIds = new Set();
-        usersSnap.forEach(doc => validUserIds.add(doc.id));
-        setMemberCount(usersSnap.size);
+    // 2. Fetch ALL Users (For Members and Candidates)
+    const usersSnap = await getDocs(collection(db, 'users'));
+    const allUsers = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
-        // 3. Double Check Applications/Candidates Collections
-        if (!isCandidate) {
-            const appQuery = query(collection(db, 'candidateApplications'), where('uid', '==', user.uid));
-            const appSnap = await getDocs(appQuery);
-            
-            const candQuery = query(collection(db, 'candidates'), where('uid', '==', user.uid));
-            const candSnap = await getDocs(candQuery);
+    // Member Count
+    const members = allUsers.filter(u => u.society && u.society.trim().toLowerCase() === userSociety);
+    setMemberCount(members.length);
 
-            if (!appSnap.empty || !candSnap.empty) {
-                isCandidate = true;
-            }
-        }
-        
-        setIsUserCandidate(isCandidate); 
+    // 3. Application Status Check
+    const appSnap = await getDocs(query(collection(db, 'candidateApplications'), where('uid', '==', user.uid)));
+    if (!appSnap.empty) isCandidate = true;
+    setIsUserCandidate(isCandidate);
 
-        // 4. Fetch Elections
-        const electionsSnap = await getDocs(collection(db, 'elections'));
-        const matchingElections = electionsSnap.docs
-            .map(d => ({ id: d.id, ...d.data() }))
-            .filter(e => isMatch(e.society, userSociety));
+    // 4. ELECTION LOGIC: Find the LAST election for STEM
+    const electionsSnap = await getDocs(collection(db, 'elections'));
+    const allElections = electionsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    
+    const stemElections = allElections.filter(e => 
+        e.society && e.society.trim().toLowerCase() === 'stem'
+    );
 
-        matchingElections.sort((a, b) => {
-             if (a.status === 'active' && b.status !== 'active') return -1;
-             if (b.status === 'active' && a.status !== 'active') return 1;
-             return 0;
-        });
+    // Sort to find the last election (most recent endedAt or endDate)
+    stemElections.sort((a, b) => {
+        const dateA = a.endedAt?.toDate ? a.endedAt.toDate() : (a.endDate?.toDate ? a.endDate.toDate() : new Date(0));
+        const dateB = b.endedAt?.toDate ? b.endedAt.toDate() : (b.endDate?.toDate ? b.endDate.toDate() : new Date(0));
+        return dateB - dateA; // Newest first
+    });
 
-        let targetElection = null;
-        if (matchingElections.length > 0) {
-            targetElection = matchingElections[0];
-            setActiveElectionId(targetElection.id);
-            if (targetElection.status === 'active') setStatusText('LIVE');
-            else if (targetElection.status === 'ended') setStatusText('ENDED');
-            else setStatusText('UPCOMING');
-        } else {
-            setStatusText('NO ELECTION');
-        }
+    let lastElection = stemElections.length > 0 ? stemElections[0] : null;
 
-        // 5. Global Candidate Count
-        const allCandidates = await getDocs(collection(db, 'candidates'));
-        const validCands = allCandidates.docs.filter(d => {
-            const data = d.data();
-            return data.approvedAt && (validUserIds.has(d.id) || (data.userId && validUserIds.has(data.userId)));
-        });
-        setCandidatesCount(validCands.length);
+    if (lastElection) {
+        setActiveElectionId(lastElection.id);
+        // Set Status Text based on the last election's state
+        if (lastElection.status === 'active') setStatusText('LIVE');
+        else if (lastElection.status === 'ended' || lastElection.endedAt) setStatusText('ENDED');
+        else setStatusText('UPCOMING');
 
-        // 6. Votes
+        // --- 5. CANDIDATE LOGIC (STEM + Role: Candidate) ---
+        const stemCandidateUserIds = allUsers
+            .filter(u => 
+                u.role && u.role.toLowerCase() === 'candidate' && 
+                u.society && u.society.trim().toLowerCase() === 'stem'
+            )
+            .map(u => u.id);
+
+        const candidatesSnapshot = await getDocs(collection(db, 'candidates'));
+        const finalApprovedCount = candidatesSnapshot.docs.filter(doc => {
+            const data = doc.data();
+            const candUid = data.uid || data.userId || doc.id;
+            return stemCandidateUserIds.includes(candUid) && data.approvedAt != null;
+        }).length;
+
+        setCandidatesCount(finalApprovedCount);
+
+        // --- 6. VOTES LOGIC: Count votes from the LAST election ---
         const votesSnap = await getDocs(collection(db, 'votes'));
-        if (targetElection) {
-            const validVotes = votesSnap.docs.filter(d => d.data().electionId === targetElection.id);
-            setVotesCast(validVotes.length);
-        } else {
-            setVotesCast(0);
-        }
+        const lastElectionVotes = votesSnap.docs.filter(d => d.data().electionId === lastElection.id);
+        setVotesCast(lastElectionVotes.length);
 
-        // Animation
-        Animated.parallel([
-            Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-            Animated.spring(slideAnim, { toValue: 0, friction: 6, useNativeDriver: true })
-        ]).start();
+    } else {
+        setStatusText('NO ELECTION');
+        setCandidatesCount(0);
+        setVotesCast(0);
+    }
 
-      } catch (err) {
-        console.error("Error:", err);
-      }
-    };
+    Animated.parallel([
+        Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Animated.spring(slideAnim, { toValue: 0, friction: 6, useNativeDriver: true })
+    ]).start();
+
+  } catch (err) {
+    console.error("Error fetching society data:", err);
+  }
+};
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) fetchSocietyData(user);

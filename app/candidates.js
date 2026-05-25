@@ -153,7 +153,7 @@ const CandidatesScreen = () => {
         position: candidate.position,
         image: candidate.image,
         slogan: candidate.slogan,
-        manifesto: candidate.manifesto,
+        manifesto: candidate.description,
         year: candidate.semester, 
         department: candidate.department,
         society: candidate.society ,
